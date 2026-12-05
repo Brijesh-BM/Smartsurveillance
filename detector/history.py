@@ -1,0 +1,101 @@
+"""Saves detection sessions in an SQLite database (detection_history/history.db)."""
+
+import sqlite3
+from contextlib import closing
+
+from . import config
+from .errors import DetectionError
+
+# The order here is also the column order of the CSV export.
+COLUMNS = {
+    "session_id": "TEXT PRIMARY KEY",
+    "detection_type": "TEXT NOT NULL CHECK (detection_type IN ('Image', 'Video', 'Webcam'))",
+    "source_name": "TEXT NOT NULL",
+    "source_path": "TEXT",
+    "date": "TEXT NOT NULL",
+    "start_time": "TEXT NOT NULL",
+    "end_time": "TEXT",
+    "session_seconds": "REAL",
+    "processing_seconds": "REAL",
+    "video_duration_seconds": "REAL",
+    "frames_processed": "INTEGER NOT NULL DEFAULT 0",
+    "tracking": "INTEGER NOT NULL CHECK (tracking IN (0, 1))",
+    "total_car_detections": "INTEGER NOT NULL DEFAULT 0",
+    "total_person_detections": "INTEGER NOT NULL DEFAULT 0",
+    # NULL (empty) whenever tracking was off.
+    "unique_car_count": "INTEGER CHECK (tracking = 1 OR unique_car_count IS NULL)",
+    "unique_person_count": "INTEGER CHECK (tracking = 1 OR unique_person_count IS NULL)",
+    "unique_car_ids": "TEXT",
+    "unique_person_ids": "TEXT",
+    "confidence_threshold": "REAL",
+    "output_file": "TEXT",
+    "report_file": "TEXT",
+    "status": "TEXT NOT NULL CHECK (status IN ('Completed', 'Stopped', 'Failed'))",
+    "message": "TEXT",
+}
+
+
+def database_path():
+    return config.HISTORY_DIR / "history.db"
+
+
+def _connect():
+    config.HISTORY_DIR.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(database_path(), timeout=5)
+    connection.row_factory = sqlite3.Row
+    columns = ", ".join(f"{name} {kind}" for name, kind in COLUMNS.items())
+    try:
+        connection.execute(f"CREATE TABLE IF NOT EXISTS sessions ({columns})")
+    except sqlite3.Error:
+        connection.close()
+        raise
+    return connection
+
+
+def save(record):
+    """Insert the session, or update it if it is already stored."""
+    names = ", ".join(COLUMNS)
+    marks = ", ".join("?" for _ in COLUMNS)
+    values = [record.get(name) for name in COLUMNS]
+    with closing(_connect()) as connection, connection:
+        connection.execute(f"INSERT OR REPLACE INTO sessions ({names}) VALUES ({marks})", values)
+
+
+def _read(sql, values=()):
+    try:
+        with closing(_connect()) as connection:
+            return [dict(row) for row in connection.execute(sql, values)]
+    except (sqlite3.Error, OSError) as error:
+        raise DetectionError(f"Could not read {database_path()}: {error}") from error
+
+
+def find_sessions(on_date=None, from_date=None, to_date=None, detection_type=None):
+    """Sessions matching every given filter, newest first."""
+    rules, values = [], []
+    for rule, value in (
+        ("date = ?", on_date),
+        ("date >= ?", from_date),
+        ("date <= ?", to_date),
+        ("detection_type = ?", detection_type),
+    ):
+        if value is not None:
+            rules.append(rule)
+            values.append(str(value))
+    where = "WHERE " + " AND ".join(rules) if rules else ""
+    return _read(f"SELECT * FROM sessions {where} ORDER BY start_time DESC", values)
+
+
+def get_session(session_id):
+    """Find one session by its ID, by the start of its ID, or 'latest'."""
+    if session_id.lower() == "latest":
+        rows = _read("SELECT * FROM sessions ORDER BY start_time DESC LIMIT 1")
+    else:
+        rows = _read("SELECT * FROM sessions WHERE session_id = ?", (session_id,)) or _read(
+            "SELECT * FROM sessions WHERE substr(session_id, 1, ?) = ?",
+            (len(session_id), session_id),
+        )
+    if not rows:
+        raise DetectionError(f"No session found for: {session_id}")
+    if len(rows) > 1:
+        raise DetectionError(f"{len(rows)} sessions start with '{session_id}'. Type more of the ID.")
+    return rows[0]
