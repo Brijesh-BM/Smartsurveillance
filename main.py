@@ -58,6 +58,18 @@ def line_value(text):
     return tuple(values)
 
 
+def width_value(text):
+    if not text.isdecimal() or not 320 <= int(text) <= 7680:
+        raise argparse.ArgumentTypeError("must be a width in pixels between 320 and 7680")
+    return int(text)
+
+
+def step_value(text):
+    if not text.isdecimal() or not 1 <= int(text) <= 10:
+        raise argparse.ArgumentTypeError("must be a whole number from 1 to 10")
+    return int(text)
+
+
 def date_value(text):
     try:
         return date.fromisoformat(text)
@@ -79,9 +91,9 @@ def parse_arguments():
                         help=f"minimum confidence (default {config.CONFIDENCE})")
     common.add_argument("--model", type=Path, default=config.MODEL_PATH,
                         help="path to the .pt model file")
-    common.add_argument("--classify", action="store_true",
-                        help="classify each person with the trained MobileNetV3 "
-                             "(needs models/person_classifier.pt)")
+    # Parked features (need training data first, see README "Future work"):
+    # kept working for when a model exists, but hidden from --help.
+    common.add_argument("--classify", action="store_true", help=argparse.SUPPRESS)
     common.add_argument("--ignore-zone", action="append", type=zone_value, default=[],
                         metavar="X1,Y1,X2,Y2",
                         help="ignore detections in this area (fractions 0-1 of the frame); "
@@ -97,9 +109,7 @@ def parse_arguments():
                              "combined: both (persons from your model, vehicles from COCO)")
     common.add_argument("--plates", action="store_true",
                         help="vehicles/combined: find number plates and read them (EasyOCR)")
-    common.add_argument("--make-model", action="store_true",
-                        help="vehicles/combined: recognise make/model "
-                             "(needs models/make_model.pt, not available yet)")
+    common.add_argument("--make-model", action="store_true", help=argparse.SUPPRESS)
 
     tracking = argparse.ArgumentParser(add_help=False)
     tracking.add_argument("--track", action="store_true",
@@ -121,6 +131,10 @@ def parse_arguments():
                              help="detect or track in a video file")
     video.add_argument("path", type=Path)
     video.add_argument("--no-show", action="store_true", help="only save, open no window")
+    video.add_argument("--max-width", type=width_value,
+                       help="shrink frames to this width first, e.g. 1920 for 4K video (faster)")
+    video.add_argument("--frame-step", type=step_value, default=1,
+                       help="process every Nth frame, e.g. 2 (faster; output keeps real speed)")
 
     webcam = modes.add_parser("webcam", parents=[common, tracking],
                               help="detect or track live from a webcam")
@@ -157,6 +171,11 @@ def parse_arguments():
             parser.error("--count-line needs --track and --detector vehicles or combined")
         if getattr(args, "moving_camera", False) and not args.track:
             parser.error("--moving-camera needs --track")
+        if getattr(args, "max_width", None) and args.plates:
+            # Measured on tt3.mp4: at 1920 px plates are read at half resolution and
+            # a wrong plate (23BH9215D for 23BH9715D) was confirmed.
+            parser.error("--max-width cannot be used with --plates: smaller frames "
+                         "cause wrong plate readings. Use --frame-step to go faster.")
     return args
 
 
@@ -205,7 +224,8 @@ def source_frame_rate(args, accurate):
     from detector import sources
 
     if args.mode == "video":
-        return sources.video_frame_rate(args.path)
+        # Trackers count processed frames, so skipped frames lower the rate.
+        return sources.video_frame_rate(args.path) / args.frame_step
     if args.mode == "webcam":
         return config.WEBCAM_ACCURATE_FPS if accurate else config.WEBCAM_PROCESSING_FPS
     return 1.0  # a single image
@@ -337,7 +357,8 @@ def run_source(args, session, detector):
     if args.mode == "image":
         return sources.detect_image(session, detector, args.path)
     if args.mode == "video":
-        sources.detect_video(session, detector, args.path, show=not args.no_show)
+        sources.detect_video(session, detector, args.path, show=not args.no_show,
+                             max_width=args.max_width, frame_step=args.frame_step)
     else:
         # Keep only characters that are safe in a Windows file name.
         stem = re.sub(r"[^\w-]+", "_", session.source_name)[:80]
@@ -348,7 +369,8 @@ def run_source(args, session, detector):
 def main():
     # Never crash while printing unusual characters in file names.
     for stream in (sys.stdout, sys.stderr):
-        stream.reconfigure(errors="replace")
+        if hasattr(stream, "reconfigure"):  # not when output is captured (tools/check_project.py)
+            stream.reconfigure(errors="replace")
 
     args = parse_arguments()
     try:

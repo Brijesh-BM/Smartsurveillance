@@ -1,8 +1,35 @@
-# Car + Person Detection (YOLO26 Nano)
+# Car + Person Detection and Vehicle Analytics (YOLO26)
 
-Detects and tracks cars and people in images, video files and a live webcam,
-using the trained model `car_person_best.pt`. Every session is saved in a
-history. Runs on the CPU; no NVIDIA GPU is needed.
+Detects and tracks cars and people (own trained model) and vehicles with
+number plates (COCO model + Indian plate model) in images, video files and a
+live webcam. Every session is saved in a history with reports. Runs on the
+CPU; no NVIDIA GPU is needed.
+
+## Project status
+
+All numbers below were measured on this laptop (Ryzen 5 7530U, CPU only).
+"tt3" = `samples/tt3.mp4`, 31 s of 4K Mumbai traffic. Hand counts were done by
+looking at the frames, on one 5.6 s clip, so treat them as indications.
+
+| Feature | Status | Measured |
+|---|---|---|
+| Car/Person detection (image, video, webcam) | Works | Own model: test mAP50 0.66. Accurate mode (images, `--accurate`): Person mAP50 0.49 -> 0.56 |
+| Tracking with IDs (ByteTrack) | Works | Known-position test clips: 0 ID switches for smooth motion; IDs break on reversal, long occlusion, crowds |
+| History, JSON reports, CSV export, search | Works | `tools/check_project.py` |
+| Vehicle detection: car/bus/truck/motorcycle/bicycle | Works, limited | One box per vehicle (0 duplicates on the clip; before the fix SUVs got a Car and a Truck box). Auto-rickshaws have no class: shown as Car/Truck (~10 of 33 on the clip). A road sign was detected as a truck |
+| Vehicle counting (`--track`) | Works, approximate | Clip: 33 counted vs ~29 real (2 false, 2 counted twice) |
+| Vehicle colour | Works, approximate | 11 clear cars/trucks: 6 right, 3 wrong, 2 Unknown |
+| Number plate detection (Indian) | Works | Held-out Indian photos: recall 0.97, precision 0.99. tt3: ~80 plates followed |
+| Number plate reading | Works, cautious | tt3: 4 plates confirmed, all correct; most plates stay unconfirmed |
+| Direction, time in view, line crossings | Works | Direction/line checked in unit tests; not hand-verified on video |
+| Speed, video | 4K is slow | tt3 (31 s) with plates: 677 s normal; 334 s with `--frame-step 2` (2 plates confirmed, both correct). Without plates: 281 s with `--max-width 1920 --frame-step 2` |
+| Speed, webcam | Car/Person: real time | Car/Person tracking 16-20 FPS. Vehicles + plates on the webcam run correctly but slowly (0.4-0.7 FPS measured while another job used 100% CPU; not yet measured on an idle CPU) |
+| Speed in km/h | Not available | Needs camera calibration and a known distance |
+| Person role (Cleaner/Peon/Other) | **Future work** | Code ready, no training data; hidden from `--help` |
+| Vehicle make/model | **Future work** | No suitable data/model; hidden from `--help` |
+
+**Check everything:** `python tools/check_project.py` (a few minutes; uses a
+temporary folder, does not touch your outputs or history).
 
 ## Project structure
 
@@ -35,6 +62,7 @@ CarPersonDetection/
 │   ├── history_cli.py    prints the history
 │   └── errors.py
 ├── tools/train_plate_detector.py  fine-tunes the plate detector
+├── tools/check_project.py         end-to-end check of every feature (PASS/FAIL)
 ├── tests/test_core.py    automated checks
 ├── models/               vehicles/, plates/, easyocr/ (+ person_classifier.pt later)
 ├── datasets/             training data (not in git)
@@ -145,7 +173,10 @@ ID to a different object.
 Completed and Stopped sessions get a JSON report. A session that is still
 running is listed as Failed until it ends. Mistyped commands are not logged.
 
-## Person classification (Cleaner / Peon / Other)
+## Future work: person classification (Cleaner / Peon / Other)
+
+Not part of the working features (the `--classify` option is hidden from
+`--help`). Everything below describes what is needed to finish it.
 
 **Status: not usable yet.** The code is ready, but there is no trained
 classifier. `--classify` stops with an explanation until
@@ -203,6 +234,7 @@ Separate from your Car/Person model, which stays the default.
 ```powershell
 python main.py video samples\tt3.mp4 --detector vehicles --track
 python main.py video samples\tt3.mp4 --detector vehicles --track --plates --count-line 0,0.72,1,0.72
+python main.py video samples\tt3.mp4 --detector vehicles --track --max-width 1920 --frame-step 2
 python main.py image photo.jpg --detector combined --plates
 python main.py history vehicles --session latest
 python main.py history vehicles --plate MH02
@@ -214,7 +246,8 @@ python main.py history vehicles --plate MH02
 | `--count-line X1,Y1,X2,Y2` | With `--track`: count vehicles crossing this line (A->B / B->A) |
 | `--accurate` | Use the larger `yolo26s` vehicle model (about 3x slower) |
 | `--moving-camera` | With `--track`: handheld/dashcam footage. Compensates camera motion (BoT-SORT + optical flow). Leave off for fixed CCTV: it hurt there in tests |
-| `--make-model` | Make/model recognition. **Not available**: no trained model exists yet |
+| `--max-width 1920` | Video: shrink frames first (faster). **Not allowed with `--plates`**: it caused a wrong plate reading |
+| `--frame-step 2` | Video: process every 2nd frame (faster); output keeps real speed |
 
 Labels look like `ID 7 Car 0.91 | Red | MH02FJ5185`. `plate ?` means a plate
 was seen but could not be read reliably.

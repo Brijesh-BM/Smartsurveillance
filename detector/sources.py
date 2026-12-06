@@ -135,8 +135,29 @@ def show_image(annotated):
 
 # ------------------------------------------------------------------ video
 
-def detect_video(session, detector, path, show=True):
-    """detector is a CarPersonDetector, or an ObjectTracker for tracking."""
+def shrink(frame, max_width):
+    """Resize a frame to at most max_width pixels wide (keeps its shape)."""
+    if not max_width or frame.shape[1] <= max_width:
+        return frame
+    height = round(frame.shape[0] * max_width / frame.shape[1])
+    return cv2.resize(frame, (max_width, height), interpolation=cv2.INTER_AREA)
+
+
+def next_frame(capture, frame_step):
+    """Read the next frame to process, skipping frame_step - 1 frames."""
+    for _ in range(frame_step - 1):
+        if not capture.grab():
+            return False, None
+    return capture.read()
+
+
+def detect_video(session, detector, path, show=True, max_width=None, frame_step=1):
+    """detector is a CarPersonDetector, or an ObjectTracker for tracking.
+
+    max_width / frame_step make long or 4K videos faster: frames are shrunk
+    and only every frame_step-th frame is processed. The output video keeps
+    real-time speed (its frame rate is divided by frame_step).
+    """
     check_input_file(path, config.VIDEO_EXTENSIONS, "Video")
     session.start_processing()
 
@@ -147,6 +168,7 @@ def detect_video(session, detector, path, show=True):
         ok, frame = capture.read() if capture.isOpened() else (False, None)
         if not ok:
             raise DetectionError(f"This file is not a readable video: {path}")
+        frame = shrink(frame, max_width)
 
         fps, fps_known = frame_rate_of(capture)
         total = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
@@ -155,7 +177,7 @@ def detect_video(session, detector, path, show=True):
 
         label = "tracked" if session.tracking else "detected"
         output_path = new_output_path("videos", path.stem, label, ".mp4")
-        writer = open_writer(output_path, fps, frame)
+        writer = open_writer(output_path, fps / frame_step, frame)
 
         title = "Video detection - press q to stop"
         if show:
@@ -179,15 +201,17 @@ def detect_video(session, detector, path, show=True):
                 if user_wants_to_quit(title):
                     stopped = True
                     break
-            ok, frame = capture.read()
+            ok, frame = next_frame(capture, frame_step)
+            if ok:
+                frame = shrink(frame, max_width)
 
         if stopped:
             session.stop("Stopped by user in the video window.")
         else:
             if session.video_duration is None and fps_known:
-                session.video_duration = count / fps
-            if total > 0 and count < total * 0.95:
-                session.note(f"Only {count} of about {total} frames could be read; "
+                session.video_duration = count * frame_step / fps
+            if total > 0 and count * frame_step < total * 0.95:
+                session.note(f"Only {count * frame_step} of about {total} frames could be read; "
                              "the video may be damaged.")
     finally:
         # Runs after errors and Ctrl+C too, so the saved part stays playable.

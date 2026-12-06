@@ -41,12 +41,26 @@ class VehicleDetector:
     def detect_raw(self, frame, confidence):
         """Vehicle boxes as arrays: xyxy (N x 4), conf (N), class names (N)."""
         result = self.model.predict(
-            frame, conf=confidence, imgsz=self.image_size, classes=list(COCO_VEHICLES),
+            frame, conf=confidence, imgsz=input_size(frame, self.image_size),
+            classes=list(COCO_VEHICLES),
+            # One box per vehicle: without this an SUV/van the model cannot
+            # decide on got BOTH a "Car" and a "Truck" box (and two track IDs).
+            agnostic_nms=True,
             device=config.DEVICE, verbose=False,
         )[0]
         boxes = result.boxes
         names = [COCO_VEHICLES[int(c)] for c in boxes.cls.tolist()]
         return boxes.xyxy.numpy(), boxes.conf.numpy(), names
+
+
+def input_size(frame, largest):
+    """Model input size: `largest`, but never bigger than the frame itself.
+
+    Enlarging a small frame (e.g. a 640x480 webcam to 1280) adds no detail,
+    only work. Rounded up to a multiple of 32, as YOLO needs.
+    """
+    side = max(frame.shape[:2])
+    return min(largest, -(-side // 32) * 32)
 
 
 def box_iou(a, b):

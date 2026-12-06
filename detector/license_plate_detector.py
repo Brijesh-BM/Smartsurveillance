@@ -35,8 +35,11 @@ class PlateDetector:
 
     def detect(self, frame, confidence=None):
         """confidence: lowest score kept (the plate tracker also uses weak boxes)."""
+        from .vehicle_detector import input_size
+
         result = self.model.predict(
-            frame, conf=confidence or config.PLATE_CONFIDENCE, imgsz=config.PLATE_IMAGE_SIZE,
+            frame, conf=confidence or config.PLATE_CONFIDENCE,
+            imgsz=input_size(frame, config.PLATE_IMAGE_SIZE),
             device=config.DEVICE, verbose=False,
         )[0]
         return [PlateBox(tuple(int(v) for v in xyxy), float(conf))
