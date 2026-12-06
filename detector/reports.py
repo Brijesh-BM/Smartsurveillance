@@ -7,7 +7,7 @@ from . import config, history
 from .errors import DetectionError
 
 
-def write_json_report(record):
+def write_json_report(record, analytics=None, vehicles=None):
     """Save one session as a JSON report and return the file path."""
     folder = config.HISTORY_DIR / "reports"
     folder.mkdir(parents=True, exist_ok=True)
@@ -51,7 +51,17 @@ def write_json_report(record):
         "unique_objects": unique,
         "confidence_threshold": record["confidence_threshold"],
         "output_file": record["output_file"],
+        "detector": record.get("detector") or "carperson",
     }
+    if analytics is not None:
+        report["vehicle_analytics"] = analytics
+        report["vehicles"] = vehicles or []
+        report["notes"] = [
+            "Vehicle colour is a rule-based OpenCV estimate, not a trained classifier.",
+            "Plate text passing the Indian format check does not prove a plate is genuine.",
+            "Plate detector was not trained on an Indian plate dataset.",
+            "Direction is movement in the image, not a compass or road direction.",
+        ]
     path.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     return path
 

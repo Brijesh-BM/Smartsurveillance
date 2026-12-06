@@ -33,6 +33,47 @@ TRACK_MATCH_THRESHOLD = 0.9
 
 WEBCAM_VIDEO_FPS = 15        # frame rate of recorded webcam videos
 
+# ---------------------------------------------------------------- vehicles
+# Used with --detector vehicles / combined. Official Ultralytics COCO models
+# (github.com/ultralytics/assets releases v8.4.0).
+VEHICLE_MODEL = PROJECT_DIR / "models" / "vehicles" / "yolo26n.pt"           # default
+VEHICLE_MODEL_ACCURATE = PROJECT_DIR / "models" / "vehicles" / "yolo26s.pt"  # --accurate
+VEHICLE_IMAGE_SIZE = 1280   # small/distant vehicles: n found 82 vs 55 vehicles at 640 on tt3
+
+# Number plates. alpr_26n_india.pt = ishaqinu/yolo26n-license-plate-detection
+# fine-tuned with tools/train_plate_detector.py on 376 Indian truck photos
+# (witvix dataset, CC-BY-NC-4.0: NON-COMMERCIAL use only). Held-out test photos:
+# recall 0.80 -> 0.97, precision 0.86 -> 0.99. The original is alpr_26n.pt.
+PLATE_MODEL_PATH = PROJECT_DIR / "models" / "plates" / "alpr_26n_india.pt"
+PLATE_CONFIDENCE = 0.3
+PLATE_IMAGE_SIZE = 1280      # whole frame; 640 missed most plates in 4K video
+PLATE_EVERY_FRAMES = 3       # video WITHOUT tracking: look for plates every 3rd frame
+PLATE_OCR_EVERY_FRAMES = 6   # read a tracked plate at most this often
+PLATE_MAX_READINGS = 10      # then stop reading that plate
+# Plate tracking (video/webcam with --track): plates are detected every frame
+# and get their own IDs (P1, P2, ...).
+PLATE_TRACK_LOW_CONFIDENCE = 0.1  # weak plate boxes may continue an existing plate ID
+PLATE_MATCH_THRESHOLD = 0.9       # same meaning as TRACK_MATCH_THRESHOLD
+PLATE_OWNER_MIN_FRAMES = 3        # frames a plate must sit inside a vehicle to belong to it
+PLATE_MIN_READINGS = 3            # always read a plate at least this many times...
+PLATE_BETTER_VIEW = 1.15          # ...then only if the crop is 15% better (size x sharpness)
+PLATE_ACCEPT_SCORE = 0.5     # summed OCR quality needed to report a text
+PLATE_SINGLE_READ_CONFIDENCE = 0.8  # one reading alone counts only if this sure
+
+VEHICLE_MIN_SECONDS = 0.25   # a tracked vehicle must be seen this long to be counted
+COLOUR_EVERY_FRAMES = 10    # estimate a tracked vehicle's colour this often
+COLOUR_SAMPLES = 5           # ...up to this many times, then reuse the vote
+
+MAKE_MODEL_PATH = PROJECT_DIR / "models" / "make_model.pt"  # not available yet
+
+# Number-plate reading (EasyOCR)
+EASYOCR_DIR = PROJECT_DIR / "models" / "easyocr"
+PLATE_OCR_HEIGHT = 100         # plate crops are resized to this height before OCR
+PLATE_MIN_HEIGHT = 12          # crops smaller than this (pixels) are not read
+# Max character fixes per reading to fit a format. 2 is safe only because a
+# plate is reported when 2+ readings agree (or one clear reading needs 0 fixes).
+PLATE_MAX_CORRECTIONS = 2
+
 # Person classification (MobileNetV3), used only with --classify.
 # The weights file must be trained on your own labelled person crops; it also
 # stores the class names (e.g. Cleaner, Peon, Other). See README.
@@ -57,5 +98,11 @@ CLASS_NAMES = {0: "Person", 1: "Car"}
 CLASS_COLORS = {
     "Car": (255, 140, 0),     # blue
     "Person": (0, 200, 0),    # green
+    "Bus": (0, 140, 255),     # orange
+    "Truck": (128, 0, 128),   # purple
+    "Motorcycle": (255, 255, 0),  # cyan
+    "Bicycle": (0, 128, 128),     # olive
+    "Plate": (0, 0, 220),         # red
 }
+PLATE_COLOR = (0, 0, 220)
 DEFAULT_COLOR = (0, 0, 255)

@@ -32,6 +32,29 @@ COLUMNS = {
     "report_file": "TEXT",
     "status": "TEXT NOT NULL CHECK (status IN ('Completed', 'Stopped', 'Failed'))",
     "message": "TEXT",
+    "detector": "TEXT",  # which detector(s) ran; empty for sessions before this existed
+}
+
+# One row per tracked vehicle (vehicle analytics with --track).
+VEHICLE_COLUMNS = {
+    "session_id": "TEXT NOT NULL",
+    "track_id": "INTEGER NOT NULL",
+    "category": "TEXT",
+    "frames_seen": "INTEGER",
+    "first_seen_s": "REAL",
+    "last_seen_s": "REAL",
+    "dwell_s": "REAL",
+    "direction": "TEXT",
+    "line_crossings": "TEXT",
+    "colour": "TEXT",
+    "colour_quality": "REAL",
+    "plate_text": "TEXT",
+    "plate_status": "TEXT",
+    "plate_score": "REAL",
+    "plate_readings": "INTEGER",
+    "make_model": "TEXT",
+    "confirmed": "INTEGER",        # seen long enough to be counted
+    "same_vehicle_as": "INTEGER",  # track ID with the same plate (ID broke)
 }
 
 
@@ -44,12 +67,61 @@ def _connect():
     connection = sqlite3.connect(database_path(), timeout=5)
     connection.row_factory = sqlite3.Row
     columns = ", ".join(f"{name} {kind}" for name, kind in COLUMNS.items())
+    vehicle_columns = ", ".join(f"{name} {kind}" for name, kind in VEHICLE_COLUMNS.items())
     try:
         connection.execute(f"CREATE TABLE IF NOT EXISTS sessions ({columns})")
+        # Databases made by an older version lack newer columns: add them.
+        existing = {row[1] for row in connection.execute("PRAGMA table_info(sessions)")}
+        for name, kind in COLUMNS.items():
+            if name not in existing:
+                connection.execute(f"ALTER TABLE sessions ADD COLUMN {name} {kind}")
+        connection.execute(f"CREATE TABLE IF NOT EXISTS vehicles ({vehicle_columns}, "
+                           "PRIMARY KEY (session_id, track_id))")
+        existing = {row[1] for row in connection.execute("PRAGMA table_info(vehicles)")}
+        for name, kind in VEHICLE_COLUMNS.items():
+            if name not in existing:
+                connection.execute(f"ALTER TABLE vehicles ADD COLUMN {name} {kind}")
+        connection.commit()
     except sqlite3.Error:
         connection.close()
         raise
     return connection
+
+
+def save_vehicles(session_id, vehicles):
+    names = ", ".join(VEHICLE_COLUMNS)
+    marks = ", ".join("?" for _ in VEHICLE_COLUMNS)
+    rows = []
+    for v in vehicles:
+        row = {**v, "session_id": session_id,
+               "line_crossings": ",".join(v.get("line_crossings") or []) or None,
+               "confirmed": None if v.get("confirmed") is None else int(v["confirmed"])}
+        rows.append([row.get(name) for name in VEHICLE_COLUMNS])
+    with closing(_connect()) as connection, connection:
+        connection.executemany(
+            f"INSERT OR REPLACE INTO vehicles ({names}) VALUES ({marks})", rows)
+
+
+def find_vehicles(session_id=None, plate=None, track_id=None, on_date=None, detection_type=None):
+    """Tracked vehicles with their session's source and date, newest first."""
+    rules, values = [], []
+    if session_id is not None:
+        rules.append("v.session_id = ?"); values.append(session_id)
+    if plate:
+        # Spaces and dashes ignored: "MH 02 AB" finds "MH02AB1234".
+        rules.append("v.plate_text LIKE ?")
+        values.append("%" + "".join(ch for ch in plate.upper() if ch.isalnum()) + "%")
+    if track_id is not None:
+        rules.append("v.track_id = ?"); values.append(track_id)
+    if on_date is not None:
+        rules.append("s.date = ?"); values.append(str(on_date))
+    if detection_type is not None:
+        rules.append("s.detection_type = ?"); values.append(detection_type)
+    where = "WHERE " + " AND ".join(rules) if rules else ""
+    return _read(
+        "SELECT v.*, s.source_name, s.start_time FROM vehicles v "
+        f"JOIN sessions s ON s.session_id = v.session_id {where} "
+        "ORDER BY s.start_time DESC, v.track_id", values)
 
 
 def save(record):

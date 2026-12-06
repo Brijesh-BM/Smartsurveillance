@@ -1,0 +1,15 @@
+# Extra packages for vehicle analytics (--plates). Install AFTER requirements.txt:
+#   python -m pip install --no-deps easyocr==1.7.2
+#   python -m pip install -r requirements-vehicles.txt
+# easyocr is installed with --no-deps because it would also install
+# opencv-python-headless, which replaces the OpenCV that opens video windows.
+scikit-image==0.26.0
+scipy==1.18.1
+shapely==2.2.0
+pyclipper==1.4.0
+python-bidi==0.6.12
+PyYAML==6.0.4
+ninja==1.13.2
+imageio==2.38.2
+lazy-loader==0.6
+tifffile==2026.11.16

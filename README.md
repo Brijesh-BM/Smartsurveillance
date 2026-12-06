@@ -11,13 +11,22 @@ CarPersonDetection/
 ├── car_person_best.pt    trained model (never modified by the app)
 ├── best.pt               the original copy of the same model
 ├── main.py               start here: reads the command and runs a mode
-├── requirements.txt
+├── requirements.txt      + requirements-vehicles.txt (plate reading)
 ├── detector/
 │   ├── config.py         settings: confidence, tracking, class names, colours
 │   ├── model.py          loads the model, detects, draws boxes
-│   ├── tracker.py        ByteTrack object tracking
+│   ├── tracker.py        ByteTrack / BoT-SORT object tracking
 │   ├── classifier.py     MobileNetV3 person classifier (needs trained weights)
 │   ├── person_classification.py  crops persons, reuses results per track ID
+│   ├── vehicle_detector.py       COCO vehicle detector (car/bus/truck/bike)
+│   ├── vehicle_color.py          rule-based vehicle colour
+│   ├── vehicle_classifier.py     make/model interface (no trained model yet)
+│   ├── license_plate_detector.py number-plate detector
+│   ├── plate_tracker.py          plate IDs, plate-to-vehicle votes
+│   ├── plate_ocr.py              EasyOCR + Indian plate format rules
+│   ├── vehicle_pipeline.py       runs the vehicle modules together
+│   ├── vehicle_analytics.py      counts, direction, dwell, line crossings
+│   ├── safe_load.py              checks downloaded .pt files before loading
 │   ├── sources.py        image, video and webcam modes
 │   ├── session.py        timing and status of one session
 │   ├── stats.py          counting rules
@@ -25,7 +34,10 @@ CarPersonDetection/
 │   ├── reports.py        JSON reports and CSV export
 │   ├── history_cli.py    prints the history
 │   └── errors.py
-├── models/               person_classifier.pt goes here (not trained yet)
+├── tools/train_plate_detector.py  fine-tunes the plate detector
+├── tests/test_core.py    automated checks
+├── models/               vehicles/, plates/, easyocr/ (+ person_classifier.pt later)
+├── datasets/             training data (not in git)
 ├── samples/              example files
 ├── outputs/
 │   ├── images/  videos/  webcam/
@@ -177,6 +189,103 @@ What is needed first:
 
 Classification results are shown in the video, but not yet stored in the
 history or reports.
+
+## Vehicle analytics
+
+Separate from your Car/Person model, which stays the default.
+
+| `--detector` | What runs |
+|---|---|
+| `carperson` (default) | Your `car_person_best.pt`, exactly as before |
+| `vehicles` | Official Ultralytics **YOLO26 COCO** model: Car, Bus, Truck, Motorcycle, Bicycle |
+| `combined` | Persons from your model + vehicles from COCO. A car found by both is kept once |
+
+```powershell
+python main.py video samples\tt3.mp4 --detector vehicles --track
+python main.py video samples\tt3.mp4 --detector vehicles --track --plates --count-line 0,0.72,1,0.72
+python main.py image photo.jpg --detector combined --plates
+python main.py history vehicles --session latest
+python main.py history vehicles --plate MH02
+```
+
+| Option | Meaning |
+|---|---|
+| `--plates` | Find number plates (red boxes) and read them with EasyOCR. In video, reading needs `--track` |
+| `--count-line X1,Y1,X2,Y2` | With `--track`: count vehicles crossing this line (A->B / B->A) |
+| `--accurate` | Use the larger `yolo26s` vehicle model (about 3x slower) |
+| `--moving-camera` | With `--track`: handheld/dashcam footage. Compensates camera motion (BoT-SORT + optical flow). Leave off for fixed CCTV: it hurt there in tests |
+| `--make-model` | Make/model recognition. **Not available**: no trained model exists yet |
+
+Labels look like `ID 7 Car 0.91 | Red | MH02FJ5185`. `plate ?` means a plate
+was seen but could not be read reliably.
+
+**Plate tracking (video/webcam with `--track --plates`):** every plate gets
+its own ID (`P12`), separate from vehicle IDs, and is followed frame by frame.
+
+- **Owner vehicle:** decided by votes over frames (the smallest vehicle box
+  containing the plate, at least 3 frames, 60% of the votes), so one wrong
+  frame cannot attach a plate to the wrong vehicle.
+- **OCR:** runs on the detector's own plate box (not the smoothed tracking
+  box), at least 3 times, then only when the view is 15% larger/sharper.
+- **Combining readings:** a character-by-character vote. A text is reported
+  only if 2+ readings agree, or one reading is very clear (confidence >= 0.8)
+  and needed no corrections. Otherwise the plate stays "Unreadable".
+- **Plates without a detected vehicle** (often autos) are tracked and read too.
+- **Counting:** a vehicle counts only if seen for 0.25 s or more, and two track
+  IDs with the same plate text count as one vehicle (`same_vehicle_as`).
+
+**Tests:** `python -m unittest discover -s tests -v` checks the plate rules,
+voting, colours, counting, line crossing, model-file safety and the history
+database upgrade (runs in under a second, no camera or video needed).
+
+**Models (in `models/`, checked before loading):**
+
+| File | Source | Trained on |
+|---|---|---|
+| `vehicles/yolo26n.pt`, `yolo26s.pt` | github.com/ultralytics/assets (v8.4.0) | COCO (no auto-rickshaw class) |
+| `plates/alpr_26n.pt` | huggingface.co/ishaqinu/yolo26n-license-plate-detection (AGPL-3.0) | Roboflow "License Plate Recognition" v11, mixed countries, **not Indian-specific** |
+| `plates/alpr_26n_india.pt` (**used**) | The above, fine-tuned here with `tools/train_plate_detector.py` | + 376 Indian truck photos (CC-BY-NC: **non-commercial use only**) |
+| `easyocr/*.pth` | EasyOCR's GitHub releases (downloaded on first use) | General English text |
+
+**What the results mean:**
+- **Colour** is a rule-based OpenCV estimate of the body area, not a trained
+  model. Returns Unknown when the crop is small, dark or mixed. Not estimated
+  for motorcycles and bicycles (the rider dominates).
+- **Plate text** is kept only if it fits an Indian format (e.g. `MH02AB1234`,
+  `23BH1234AB`) with at most one letter/digit fix. Readings of one tracked
+  vehicle are combined; a weaker reading never replaces a stronger one.
+  Matching the format does **not** prove a plate is genuine.
+- **Direction** is movement in the picture (left/right/up/down the frame).
+- **Dwell** is how long the vehicle was in view.
+- **Speed (km/h) is not calculated.** Pixel movement cannot be turned into
+  km/h without camera calibration (perspective) and a known real distance.
+
+**Indian plate fine-tuning (`tools/train_plate_detector.py`):** retrains the
+plate detector on `datasets/indian_truck_plates` (Hugging Face
+`witvix/indian-truck-license-plates-sample`: 470 photos, 589 plates, mostly
+trucks/buses/vans, 43% at night). Licence **CC-BY-NC-4.0**: the resulting
+`models/plates/alpr_26n_india.pt` may only be used **non-commercially**. The
+script splits the photos 80/10/10 (fixed seed), measures the model before and
+after on the same held-out test photos, and never trains on them.
+
+```powershell
+python tools/train_plate_detector.py --epochs 40     # CPU, takes hours
+python tools/train_plate_detector.py --evaluate-only
+```
+
+**Needs more data or training:** Indian plate detection (fine-tune the plate
+model on Indian plates), better OCR for Indian fonts (fine-tune or a plate
+OCR model), an auto-rickshaw class (retrain or fine-tune the vehicle model),
+and make/model recognition (labelled crops of Indian vehicles; see
+`detector/vehicle_classifier.py`).
+
+Install for this feature: `easyocr` is installed **without** its
+`opencv-python-headless` dependency, which would break the video windows:
+
+```powershell
+python -m pip install --no-deps easyocr==1.7.2
+python -m pip install -r requirements-vehicles.txt
+```
 
 ## Class names
 

@@ -45,6 +45,19 @@ def zone_value(text):
     return tuple(values)
 
 
+def line_value(text):
+    try:
+        values = [float(part) for part in text.split(",")]
+    except ValueError:
+        values = []
+    if (len(values) != 4 or not all(0 <= v <= 1 for v in values)
+            or (values[0], values[1]) == (values[2], values[3])):
+        raise argparse.ArgumentTypeError(
+            "must be x1,y1,x2,y2: two different points as fractions of the frame, "
+            "e.g. 0,0.7,1,0.7 for a horizontal line")
+    return tuple(values)
+
+
 def date_value(text):
     try:
         return date.fromisoformat(text)
@@ -75,11 +88,28 @@ def parse_arguments():
                              "can be given several times")
     common.add_argument("--accurate", action="store_true",
                         help="bigger input + test-time augmentation: finds more people, "
-                             "about 5x slower (always on for images)")
+                             "about 5x slower (always on for images); with vehicles: "
+                             "uses the larger yolo26s model")
+    common.add_argument("--detector", choices=["carperson", "vehicles", "combined"],
+                        default="carperson",
+                        help="carperson: your trained Car/Person model (default); "
+                             "vehicles: COCO model for car/bus/truck/motorcycle/bicycle; "
+                             "combined: both (persons from your model, vehicles from COCO)")
+    common.add_argument("--plates", action="store_true",
+                        help="vehicles/combined: find number plates and read them (EasyOCR)")
+    common.add_argument("--make-model", action="store_true",
+                        help="vehicles/combined: recognise make/model "
+                             "(needs models/make_model.pt, not available yet)")
 
     tracking = argparse.ArgumentParser(add_help=False)
     tracking.add_argument("--track", action="store_true",
                           help="track objects and give them IDs (ByteTrack)")
+    tracking.add_argument("--moving-camera", action="store_true",
+                          help="with --track: the camera moves (handheld, dashcam); "
+                               "compensates camera motion (BoT-SORT + optical flow)")
+    tracking.add_argument("--count-line", type=line_value, metavar="X1,Y1,X2,Y2",
+                          help="vehicles/combined with --track: count vehicles crossing "
+                               "this line (fractions 0-1 of the frame)")
 
     modes = parser.add_subparsers(dest="mode", required=True)
 
@@ -113,8 +143,21 @@ def parse_arguments():
     show.add_argument("session_id", help="session ID, the start of one, or 'latest'")
     export = actions.add_parser("export", parents=[filters], help="export sessions to CSV")
     export.add_argument("--output", type=Path, help="CSV file to create")
+    vehicles = actions.add_parser("vehicles", parents=[filters],
+                                  help="list tracked vehicles; search by plate or ID")
+    vehicles.add_argument("--session", help="only this session (ID, start of ID, or 'latest')")
+    vehicles.add_argument("--plate", help="plate text to search for (part of it is enough)")
+    vehicles.add_argument("--track-id", type=int, help="tracking ID to search for")
 
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.mode != "history":
+        if args.detector == "carperson" and (args.plates or args.make_model):
+            parser.error("--plates and --make-model need --detector vehicles or combined")
+        if getattr(args, "count_line", None) and not (args.track and args.detector != "carperson"):
+            parser.error("--count-line needs --track and --detector vehicles or combined")
+        if getattr(args, "moving_camera", False) and not args.track:
+            parser.error("--moving-camera needs --track")
+    return args
 
 
 # ---------------------------------------------------------------- history
@@ -124,6 +167,10 @@ def run_history(args):
 
     if args.action == "show":
         history_cli.show_session(args.session_id)
+        return
+    if args.action == "vehicles":
+        history_cli.list_vehicles(args.session, args.plate, args.track_id,
+                                  args.date, args.type)
         return
     filters = {
         "on_date": args.date,
@@ -143,12 +190,74 @@ def create_session(args):
     from detector.session import DetectionSession
 
     if args.mode == "webcam":
-        return DetectionSession("Webcam", args.name or f"Webcam {args.camera}",
-                                tracking=args.track, confidence=args.conf)
-    return DetectionSession(
-        args.mode.capitalize(), args.path.name, str(args.path.absolute()),
-        tracking=args.mode == "video" and args.track, confidence=args.conf,
+        session = DetectionSession("Webcam", args.name or f"Webcam {args.camera}",
+                                   tracking=args.track, confidence=args.conf)
+    else:
+        session = DetectionSession(
+            args.mode.capitalize(), args.path.name, str(args.path.absolute()),
+            tracking=args.mode == "video" and args.track, confidence=args.conf,
+        )
+    session.detector = args.detector
+    return session
+
+
+def source_frame_rate(args, accurate):
+    from detector import sources
+
+    if args.mode == "video":
+        return sources.video_frame_rate(args.path)
+    if args.mode == "webcam":
+        return config.WEBCAM_ACCURATE_FPS if accurate else config.WEBCAM_PROCESSING_FPS
+    return 1.0  # a single image
+
+
+def build_vehicle_pipeline(args, session, accurate):
+    """Load the vehicle modules chosen on the command line."""
+    from detector.vehicle_detector import VehicleDetector
+    from detector.vehicle_pipeline import VehiclePipeline
+
+    make_model = plate_detector = plate_reader = None
+    if args.make_model:
+        from detector.vehicle_classifier import MakeModelClassifier
+
+        make_model = MakeModelClassifier()  # fails clearly: no trained model yet
+    print("Loading vehicle model on CPU...")
+    vehicles = VehicleDetector(accurate)
+    car_person = None
+    if args.detector == "combined":
+        from detector.model import CarPersonDetector
+
+        car_person = CarPersonDetector(args.model, args.conf, accurate or args.mode == "image")
+    if args.plates:
+        from detector.license_plate_detector import PlateDetector
+        from detector.plate_ocr import PlateReader
+
+        plate_detector = PlateDetector()
+        if args.mode != "image" and not session.tracking:
+            print("Note: plates are found but not read without --track "
+                  "(readings are combined per tracked vehicle).")
+        else:
+            plate_reader = PlateReader()
+    frame_rate = source_frame_rate(args, accurate)
+    pipeline = VehiclePipeline(
+        args.detector, vehicles, args.conf, frame_rate, session.tracking,
+        car_person=car_person, plate_detector=plate_detector, plate_reader=plate_reader,
+        make_model=make_model, ignore_zones=args.ignore_zone,
+        count_line=getattr(args, "count_line", None),
+        moving_camera=getattr(args, "moving_camera", False),
     )
+    parts = [f"vehicles: {vehicles.name} (COCO) at {vehicles.image_size} px"]
+    if car_person:
+        parts.append(f"persons: {args.model.name}")
+    if plate_detector:
+        parts.append(f"plates: {plate_detector.name}" + (" + EasyOCR" if plate_reader else ""))
+    session.detector = f"{args.detector} ({'; '.join(parts)})"
+    print("Detector:", session.detector)
+    if session.tracking:
+        print(f"Tracking with ByteTrack (lost objects kept {config.TRACK_BUFFER_SECONDS:g} s "
+              f"= {pipeline.buffer_frames} frames at {frame_rate:g} fps).")
+    session.analytics_source = pipeline.analytics
+    return pipeline
 
 
 def run_detection(args):
@@ -193,6 +302,14 @@ def detect(args, session):
         print(f"Person classifier loaded: {classifier.architecture}, "
               f"classes {', '.join(classifier.class_names)}")
 
+    if args.detector != "carperson":
+        detector = build_vehicle_pipeline(args, session, args.accurate)
+        if classifier is not None:
+            from detector.person_classification import ClassifyingDetector
+
+            detector = ClassifyingDetector(detector, classifier)
+        return run_source(args, session, detector)
+
     print("Loading model on CPU...")
     # Images always use accurate mode: one picture, so speed does not matter.
     accurate = args.accurate or args.mode == "image"
@@ -202,13 +319,8 @@ def detect(args, session):
     if args.ignore_zone:
         print(f"Ignoring detections in {len(args.ignore_zone)} zone(s).")
     if session.tracking:
-        if args.mode == "video":
-            frame_rate = sources.video_frame_rate(args.path)
-        elif accurate:
-            frame_rate = config.WEBCAM_ACCURATE_FPS
-        else:
-            frame_rate = config.WEBCAM_PROCESSING_FPS
-        detector = ObjectTracker(detector, frame_rate)
+        frame_rate = source_frame_rate(args, accurate)
+        detector = ObjectTracker(detector, frame_rate, args.moving_camera)
         print(f"Tracking with ByteTrack (lost objects kept {config.TRACK_BUFFER_SECONDS:g} s "
               f"= {detector.buffer_frames} frames at {frame_rate:g} fps).")
     if classifier is not None:
@@ -216,6 +328,11 @@ def detect(args, session):
 
         # Runs after tracking, so each track ID can reuse its classification.
         detector = ClassifyingDetector(detector, classifier)
+    return run_source(args, session, detector)
+
+
+def run_source(args, session, detector):
+    from detector import sources
 
     if args.mode == "image":
         return sources.detect_image(session, detector, args.path)

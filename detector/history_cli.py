@@ -39,6 +39,22 @@ def show_session(session_id):
         print(f"{name.replace('_', ' '):<25} {_cell(value)}")
 
 
+def list_vehicles(session=None, plate=None, track_id=None, on_date=None, detection_type=None):
+    session_id = history.get_session(session)["session_id"] if session else None
+    rows = history.find_vehicles(session_id, plate, track_id, on_date, detection_type)
+    if not rows:
+        print("No tracked vehicles found.")
+        return
+    layout = "{:<23} {:>5} {:<10} {:<8} {:>7} {:<22} {:<12} {:<11} {}"
+    print(layout.format("SESSION ID", "ID", "CATEGORY", "COLOUR", "DWELL s", "DIRECTION",
+                        "PLATE", "PLATE STAT.", "SOURCE"))
+    for r in rows:
+        print(layout.format(r["session_id"], r["track_id"], r["category"] or "-",
+                            r["colour"] or "Unknown", _cell(r["dwell_s"]), r["direction"] or "-",
+                            r["plate_text"] or "-", r["plate_status"] or "-", r["source_name"]))
+    print(f"\n{len(rows)} vehicle(s). DWELL = time in view. DIRECTION = movement in the image.")
+
+
 def export_csv(filters, path=None):
     sessions = history.find_sessions(**filters)
     if not sessions:

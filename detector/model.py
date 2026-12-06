@@ -23,6 +23,26 @@ class Detection:
     box: tuple  # (x1, y1, x2, y2) in pixels
     track_id: int | None = None  # only set when tracking is on
     classification: object = None  # a classifier.Classification, only with --classify
+    # Vehicle analytics only (--detector vehicles/combined):
+    colour: object = None          # vehicle_color.ColourResult
+    plate: dict | None = None      # plate found in this frame: box + detector confidence
+    plate_summary: dict | None = None  # best OCR result so far for this vehicle
+    make_model: object = None      # classifier.Classification from a make/model model
+
+
+def in_ignore_zone(box, width, height, zones):
+    """True if at least half of the box lies inside one of the zones.
+
+    Zones are (x1, y1, x2, y2) as fractions 0-1 of the frame.
+    """
+    x1, y1, x2, y2 = box
+    area = max(1, (x2 - x1) * (y2 - y1))
+    for zx1, zy1, zx2, zy2 in zones:
+        overlap_w = min(x2, zx2 * width) - max(x1, zx1 * width)
+        overlap_h = min(y2, zy2 * height) - max(y1, zy1 * height)
+        if overlap_w > 0 and overlap_h > 0 and overlap_w * overlap_h >= 0.5 * area:
+            return True
+    return False
 
 
 class CarPersonDetector:
@@ -98,15 +118,36 @@ class CarPersonDetector:
         return detections
 
     def _ignored(self, box, width, height):
-        """True if at least half of the box lies inside an ignore zone."""
-        x1, y1, x2, y2 = box
-        area = max(1, (x2 - x1) * (y2 - y1))
-        for zx1, zy1, zx2, zy2 in self.ignore_zones:
-            overlap_w = min(x2, zx2 * width) - max(x1, zx1 * width)
-            overlap_h = min(y2, zy2 * height) - max(y1, zy1 * height)
-            if overlap_w > 0 and overlap_h > 0 and overlap_w * overlap_h >= 0.5 * area:
-                return True
-        return False
+        return in_ignore_zone(box, width, height, self.ignore_zones)
+
+
+def _vehicle_label(detection, label):
+    """Add colour, make/model and plate text to a vehicle's label."""
+    if detection.class_name == "Plate":
+        plate = detection.plate or {}
+        name = f"P{plate['plate_id']}" if "plate_id" in plate else "Plate"
+        text = plate.get("text")
+        if text:
+            return f"{name} {text}"
+        if plate.get("status") == "Unreadable":
+            return f"{name} ?"
+        return f"{name} {detection.confidence:.2f}"
+    if detection.colour is not None:
+        label += f" | {detection.colour.name}"
+    if detection.make_model is not None:
+        label += f" | {detection.make_model.label}"
+    summary = detection.plate_summary
+    if summary is not None:
+        label += f" | {summary['text']}" if summary["status"] == "Read" else " | plate ?"
+    return label
+
+
+def _draw_plate_box(output, box, scale, thickness):
+    """Thick red box plus a small 'PLATE' tag, so plates are visible in 4K video."""
+    x1, y1, x2, y2 = box
+    cv2.rectangle(output, (x1, y1), (x2, y2), config.PLATE_COLOR, thickness * 3)
+    cv2.putText(output, "PLATE", (x1, max(0, y1 - 6)), cv2.FONT_HERSHEY_SIMPLEX,
+                scale * 0.8, config.PLATE_COLOR, thickness * 2, cv2.LINE_AA)
 
 
 def draw_detections(frame, detections):
@@ -128,6 +169,9 @@ def draw_detections(frame, detections):
             parts += [detection.class_name, detection.classification.label,
                       f"{detection.classification.confidence:.2f}"]
             label = " | ".join(parts)
+        label = _vehicle_label(detection, label)
+        if detection.plate is not None:
+            _draw_plate_box(output, detection.plate["box"], scale, thickness)
 
         cv2.rectangle(output, (x1, y1), (x2, y2), color, thickness)
 

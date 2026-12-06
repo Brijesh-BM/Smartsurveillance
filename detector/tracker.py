@@ -7,6 +7,39 @@ from . import config
 from .errors import DetectionError
 
 
+def tracker_settings(high, low, buffer_frames, match, moving_camera=False):
+    """Settings shared by all trackers in this project.
+
+    Fixed camera: ByteTrack. Moving camera (handheld, dashcam): BoT-SORT with
+    global motion compensation, which measures the camera's own movement with
+    optical flow and shifts the predicted boxes before matching. In tests it
+    helped with camera pans/reversals but caused ID switches with a still
+    camera, so it is only used when asked for.
+    """
+    settings = {
+        "tracker_type": "botsort" if moving_camera else "bytetrack",
+        "track_high_thresh": high, "track_low_thresh": low, "new_track_thresh": high,
+        "track_buffer": buffer_frames, "match_thresh": match, "fuse_score": True,
+    }
+    if moving_camera:
+        settings.update(gmc_method="sparseOptFlow", proximity_thresh=0.5,
+                        appearance_thresh=0.8, with_reid=False, model="auto")
+    return settings
+
+
+def build_tracker(settings):
+    """Create the Ultralytics tracker object for settings from tracker_settings()."""
+    from ultralytics.utils import IterableSimpleNamespace
+
+    if settings["tracker_type"] == "botsort":
+        from ultralytics.trackers.bot_sort import BOTSORT
+
+        return BOTSORT(IterableSimpleNamespace(**settings, device="cpu"))
+    from ultralytics.trackers.byte_tracker import BYTETracker
+
+    return BYTETracker(IterableSimpleNamespace(**settings))
+
+
 class ObjectTracker:
     """Wraps the detector and remembers objects from one frame to the next.
 
@@ -14,7 +47,7 @@ class ObjectTracker:
     start again at 1.
     """
 
-    def __init__(self, detector, frame_rate):
+    def __init__(self, detector, frame_rate, moving_camera=False):
         try:
             import lap  # noqa: F401  (ByteTrack needs this package)
         except ImportError as error:
@@ -32,15 +65,8 @@ class ObjectTracker:
         # existing ID alive with a weaker box (low threshold).
         confidence = detector.confidence
         self.low_confidence = min(config.TRACK_LOW_CONFIDENCE, confidence / 2)
-        settings = {
-            "tracker_type": "bytetrack",
-            "track_high_thresh": confidence,
-            "track_low_thresh": self.low_confidence,
-            "new_track_thresh": confidence,
-            "track_buffer": self.buffer_frames,
-            "match_thresh": config.TRACK_MATCH_THRESHOLD,
-            "fuse_score": True,
-        }
+        settings = tracker_settings(confidence, self.low_confidence, self.buffer_frames,
+                                    config.TRACK_MATCH_THRESHOLD, moving_camera)
         # Ultralytics reads tracker settings from a YAML file, so write one to
         # a temporary folder (deleted automatically).
         self._folder = tempfile.TemporaryDirectory(prefix="bytetrack_")

@@ -38,6 +38,8 @@ class DetectionSession:
         self.tracking = tracking
         self.confidence = confidence
         self.stats = SessionStats(tracking)
+        self.detector = "carperson"
+        self.analytics_source = None   # VehicleAnalytics in vehicle modes
 
         self.video_duration = None
         self.output_file = None
@@ -98,12 +100,22 @@ class DetectionSession:
         self.end_time = local_now()
         self._session_seconds = time.perf_counter() - self._started
 
+        vehicles = analytics = None
+        if self.analytics_source is not None:
+            analytics = self.analytics_source.summary()
+            vehicles = self.analytics_source.counted_vehicles()[0] if self.tracking else []
         if self.status != "Failed":
             try:
-                self.report_file = str(reports.write_json_report(self.record()))
+                self.report_file = str(reports.write_json_report(
+                    self.record(), analytics=analytics, vehicles=vehicles))
             except OSError as problem:
                 print(f"WARNING: report not saved: {problem}", file=sys.stderr)
         self._save()
+        if vehicles:
+            try:
+                history.save_vehicles(self.session_id, vehicles)
+            except (sqlite3.Error, OSError) as problem:
+                print(f"WARNING: vehicles not saved to history: {problem}", file=sys.stderr)
         return interrupted  # Ctrl+C is handled here; errors continue to main.py
 
     def record(self):
@@ -137,6 +149,7 @@ class DetectionSession:
             "report_file": self.report_file,
             "status": self.status,
             "message": self.message,
+            "detector": self.detector,
         }
 
     def _save(self):
@@ -157,6 +170,31 @@ class DetectionSession:
         if self.tracking:
             print(f"  Unique tracked objects: Car {record['unique_car_count']}, "
                   f"Person {record['unique_person_count']}")
+        if self.analytics_source is not None:
+            summary = self.analytics_source.summary()
+            print(f"  Vehicle frame detections: {summary['frame_detections_by_category']}")
+            if summary["unique_vehicles_by_category"] is not None:
+                print(f"  Counted vehicles (confirmed, one per plate): "
+                      f"{summary['unique_vehicles_by_category']}")
+                print(f"  Raw track IDs: {summary['track_ids_by_category']}")
+            print(f"  Colours: {summary['colours']}")
+            print(f"  Plates: {summary['plates_read']} read, "
+                  f"{summary['plates_unreadable']} unreadable")
+            if summary["line_crossings"] is not None:
+                print(f"  Counting line crossings: {summary['line_crossings']}")
+            plates = [v for v in self.analytics_source.vehicles() if v["plate_status"] == "Read"]
+            if plates:
+                print("  Plates read: " + ", ".join(
+                    f"ID {v['track_id']} {v['plate_text']}" for v in plates))
+            tracks = summary.get("plate_tracks")
+            if tracks is not None:
+                read = [t for t in tracks if t["status"] == "Read"]
+                print(f"  Plate tracks: {len(tracks)} plates followed, {len(read)} read, "
+                      f"{sum(t['vehicle_track_id'] is not None for t in tracks)} linked to a vehicle")
+                for t in read:
+                    owner = f"vehicle ID {t['vehicle_track_id']}" if t["vehicle_track_id"] else "no vehicle"
+                    print(f"    P{t['plate_id']} {t['text']} ({owner}, "
+                          f"{t['first_seen_s']}-{t['last_seen_s']} s, {t['readings']} readings)")
         if record["processing_seconds"] is not None:
             print(f"  Processing time: {record['processing_seconds']:.2f} s")
         print(f"  Output: {self.output_file or '-'}")
