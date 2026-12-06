@@ -48,7 +48,7 @@ PLATE_MODEL_PATH = PROJECT_DIR / "models" / "plates" / "alpr_26n_india.pt"
 PLATE_CONFIDENCE = 0.3
 PLATE_IMAGE_SIZE = 1280      # whole frame; 640 missed most plates in 4K video
 PLATE_EVERY_FRAMES = 3       # video WITHOUT tracking: look for plates every 3rd frame
-PLATE_OCR_EVERY_FRAMES = 6   # read a tracked plate at most this often
+PLATE_OCR_EVERY_FRAMES = 3   # read a tracked plate at most this often (sooner confirmation)
 PLATE_MAX_READINGS = 10      # then stop reading that plate
 # Plate tracking (video/webcam with --track): plates are detected every frame
 # and get their own IDs (P1, P2, ...).
@@ -59,6 +59,8 @@ PLATE_MIN_READINGS = 3            # always read a plate at least this many times
 PLATE_BETTER_VIEW = 1.15          # ...then only if the crop is 15% better (size x sharpness)
 PLATE_ACCEPT_SCORE = 0.5     # summed OCR quality needed to report a text
 PLATE_SINGLE_READ_CONFIDENCE = 0.8  # one reading alone counts only if this sure
+PLATE_INDEPENDENT_FRAMES = 10       # agreeing readings must be this many frames apart
+                                    # (3 frames apart they repeated the same misread in tests)
 
 VEHICLE_MIN_SECONDS = 0.25   # a tracked vehicle must be seen this long to be counted
 COLOUR_EVERY_FRAMES = 10    # estimate a tracked vehicle's colour this often
@@ -104,5 +106,8 @@ CLASS_COLORS = {
     "Bicycle": (0, 128, 128),     # olive
     "Plate": (0, 0, 220),         # red
 }
-PLATE_COLOR = (0, 0, 220)
+PLATE_COLOR = (0, 0, 220)              # red: plate seen, nothing readable yet
+PLATE_CANDIDATE_COLOR = (0, 140, 255)  # orange: "~TEXT" best reading, not confirmed
+PLATE_CONFIRMED_COLOR = (0, 200, 0)    # green: confirmed by repeated readings
+PLATE_PANEL_LINES = 8                  # confirmed plates listed in the corner panel
 DEFAULT_COLOR = (0, 0, 255)

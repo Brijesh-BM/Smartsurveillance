@@ -53,11 +53,16 @@ class PlateFormatTests(unittest.TestCase):
 
 
 class PlateVoteTests(unittest.TestCase):
-    def votes(self, *readings):
+    def votes(self, *readings, frame_gap=30):
         v = PlateVotes()
         for i, (text, conf, fixes) in enumerate(readings):
-            v.add(PlateReading(text, text, conf, bool(text), fixes), i)
+            v.add(PlateReading(text, text, conf, bool(text), fixes), i * frame_gap)
         return v.summary()
+
+    def test_readings_close_in_time_do_not_confirm_each_other(self):
+        s = self.votes(("23BH9215D", .6, 0), ("23BH9215D", .6, 0), frame_gap=3)
+        self.assertEqual(s["status"], "Unreadable")
+        self.assertEqual(s["candidate"], "23BH9215D")   # still shown as "~" candidate
 
     def test_character_vote_beats_one_misread(self):
         s = self.votes(("23BH9715D", .6, 0), ("23BH9715D", .5, 0), ("23BH9715F", .9, 0))

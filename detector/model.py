@@ -126,9 +126,10 @@ def _vehicle_label(detection, label):
     if detection.class_name == "Plate":
         plate = detection.plate or {}
         name = f"P{plate['plate_id']}" if "plate_id" in plate else "Plate"
-        text = plate.get("text")
-        if text:
-            return f"{name} {text}"
+        if plate.get("text"):
+            return f"{name} {plate['text']}"           # confirmed
+        if plate.get("candidate"):
+            return f"{name} ~{plate['candidate']}"     # best so far, not confirmed
         if plate.get("status") == "Unreadable":
             return f"{name} ?"
         return f"{name} {detection.confidence:.2f}"
@@ -138,16 +139,45 @@ def _vehicle_label(detection, label):
         label += f" | {detection.make_model.label}"
     summary = detection.plate_summary
     if summary is not None:
-        label += f" | {summary['text']}" if summary["status"] == "Read" else " | plate ?"
+        if summary["status"] == "Read":
+            label += f" | {summary['text']}"
+        elif summary.get("candidate"):
+            label += f" | ~{summary['candidate']}"
+        else:
+            label += " | plate ?"
     return label
 
 
-def _draw_plate_box(output, box, scale, thickness):
-    """Thick red box plus a small 'PLATE' tag, so plates are visible in 4K video."""
+def _plate_colour(detection):
+    """Green = confirmed, orange = best reading so far, red = not readable."""
+    plate = detection.plate or {}
+    if plate.get("text"):
+        return config.PLATE_CONFIRMED_COLOR
+    if plate.get("candidate"):
+        return config.PLATE_CANDIDATE_COLOR
+    return config.PLATE_COLOR
+
+
+def _draw_panel(output, lines, scale, thickness):
+    """List of confirmed plates in the top-left corner."""
+    line_height = int(32 * scale) + 8
+    width = max(cv2.getTextSize(line, cv2.FONT_HERSHEY_SIMPLEX, scale, thickness)[0][0]
+                for line in lines) + 20
+    cv2.rectangle(output, (0, 0), (width, line_height * len(lines) + 10), (0, 0, 0), cv2.FILLED)
+    for i, line in enumerate(lines):
+        colour = (255, 255, 255) if i == 0 else config.PLATE_CONFIRMED_COLOR
+        cv2.putText(output, line, (10, line_height * (i + 1)), cv2.FONT_HERSHEY_SIMPLEX,
+                    scale, colour, thickness, cv2.LINE_AA)
+
+
+def _draw_plate_box(output, box, scale, thickness, colour=None, tag=True):
+    """Thick plate box (and a 'PLATE' tag), so plates are visible in 4K video."""
+    colour = colour or config.PLATE_COLOR
     x1, y1, x2, y2 = box
-    cv2.rectangle(output, (x1, y1), (x2, y2), config.PLATE_COLOR, thickness * 3)
-    cv2.putText(output, "PLATE", (x1, max(0, y1 - 6)), cv2.FONT_HERSHEY_SIMPLEX,
-                scale * 0.8, config.PLATE_COLOR, thickness * 2, cv2.LINE_AA)
+    cv2.rectangle(output, (x1, y1), (x2, y2), colour, thickness * 3)
+    if tag:
+        cv2.putText(output, "PLATE", (x1, max(0, y1 - 6)), cv2.FONT_HERSHEY_SIMPLEX,
+                    scale * 0.8, colour, thickness * 2, cv2.LINE_AA)
 
 
 def draw_detections(frame, detections):
@@ -158,8 +188,13 @@ def draw_detections(frame, detections):
     thickness = max(1, round(scale * 2))
 
     for detection in detections:
+        if detection.class_name == "Overlay":  # the "PLATES READ" panel
+            _draw_panel(output, detection.plate["lines"], scale, thickness)
+            continue
         x1, y1, x2, y2 = detection.box
         color = config.CLASS_COLORS.get(detection.class_name, config.DEFAULT_COLOR)
+        if detection.class_name == "Plate":
+            color = _plate_colour(detection)
         label = f"{detection.class_name} {detection.confidence:.2f}"
         if detection.track_id is not None:
             label = f"ID {detection.track_id} {label}"
@@ -171,7 +206,10 @@ def draw_detections(frame, detections):
             label = " | ".join(parts)
         label = _vehicle_label(detection, label)
         if detection.plate is not None:
-            _draw_plate_box(output, detection.plate["box"], scale, thickness)
+            # Tracked plates are their own detection with a label; image-mode
+            # plates are drawn inside their vehicle with a small tag.
+            _draw_plate_box(output, detection.plate["box"], scale, thickness, color,
+                            tag=detection.class_name != "Plate")
 
         cv2.rectangle(output, (x1, y1), (x2, y2), color, thickness)
 
@@ -197,7 +235,7 @@ def draw_detections(frame, detections):
 
 def summarize(detections):
     """Example: 'Car: 2, Person: 1'."""
-    counts = Counter(detection.class_name for detection in detections)
+    counts = Counter(d.class_name for d in detections if d.class_name != "Overlay")
     if not counts:
         return "no objects detected"
     return ", ".join(f"{name}: {count}" for name, count in sorted(counts.items()))

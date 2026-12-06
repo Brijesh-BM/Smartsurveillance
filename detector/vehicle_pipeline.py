@@ -40,11 +40,25 @@ class PlateVotes:
 
     def __init__(self):
         self.readings = []      # PlateReading objects
+        self.frames = []        # frame number of each reading
         self.last_frame = -10**9
 
     def add(self, reading, frame_number):
         self.readings.append(reading)
+        self.frames.append(frame_number)
         self.last_frame = frame_number
+
+    def _independent_agreement(self, text):
+        """How many readings of `text` were taken at clearly different moments.
+
+        Two readings a few frames apart see almost the same picture and tend
+        to repeat the same mistake, so they count as one.
+        """
+        count, last = 0, None
+        for reading, frame in zip(self.readings, self.frames):
+            if reading.text == text and (last is None or frame - last >= config.PLATE_INDEPENDENT_FRAMES):
+                count, last = count + 1, frame
+        return count
 
     @staticmethod
     def _weight(reading):
@@ -83,13 +97,16 @@ class PlateVotes:
 
     def summary(self):
         text, score = self.best()
-        agreeing = sum(r.text == text for r in self.readings) if text else 0
+        agreeing = self._independent_agreement(text) if text else 0
         strongest = max((r for r in self.readings if r.text == text),
                         key=lambda r: r.ocr_confidence, default=None)
         # Accept only text confirmed by 2+ readings, or one very clear reading.
         confirmed = agreeing >= 2 or (
             strongest is not None and strongest.ocr_confidence >= config.PLATE_SINGLE_READ_CONFIDENCE
             and strongest.corrections == 0)
+        # Best reading so far, shown live as "not yet confirmed" (never stored
+        # as the result unless confirmed).
+        candidate = text
         if text and confirmed and score >= config.PLATE_ACCEPT_SCORE:
             status = "Read"
         elif self.readings:
@@ -97,7 +114,8 @@ class PlateVotes:
         else:
             status, text = "Not seen", None
         return {"text": text, "status": status, "score": round(score, 2),
-                "readings": len(self.readings), "agreeing": agreeing}
+                "readings": len(self.readings), "agreeing": agreeing,
+                "candidate": None if status == "Read" else candidate}
 
     def locked(self):
         """Stop reading once a text was confirmed by repeated readings."""
@@ -243,7 +261,18 @@ class VehiclePipeline:
             plates.append(Detection(-1, "Plate", t.confidence, t.box, plate={
                 "box": t.box, "confidence": t.confidence, "plate_id": t.plate_id,
                 "text": summary["text"], "status": summary["status"], "owner": t.owner(),
+                "candidate": summary["candidate"],
             }))
+        # On-screen list of every plate confirmed so far (stays after the
+        # vehicle has left). Drawn by draw_detections; not counted anywhere.
+        read = [(t.plate_id, t.votes.summary()["text"], t.owner())
+                for t in self.plate_tracker.tracks.values()
+                if t.votes.summary()["status"] == "Read"]
+        if read:
+            lines = ["PLATES READ"] + [
+                f"{text}  (P{pid}" + (f", vehicle ID {owner})" if owner else ")")
+                for pid, text, owner in read[-config.PLATE_PANEL_LINES:]]
+            plates.append(Detection(-1, "Overlay", 1.0, (0, 0, 0, 0), plate={"lines": lines}))
         return plates
 
     def _add_plates(self, frame, detections):

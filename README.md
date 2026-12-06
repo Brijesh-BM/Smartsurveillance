@@ -222,14 +222,24 @@ was seen but could not be read reliably.
 **Plate tracking (video/webcam with `--track --plates`):** every plate gets
 its own ID (`P12`), separate from vehicle IDs, and is followed frame by frame.
 
+| On screen | Meaning |
+|---|---|
+| Green `P12 MH02AB1234` | Confirmed: 2+ readings at different moments agree |
+| Orange `P12 ~MH02AB1234` | Best reading so far, **not confirmed** (may be wrong) |
+| Red `P12 ?` | Plate seen, nothing readable yet |
+| `PLATES READ` panel (top left) | Every confirmed plate so far, with its vehicle ID |
+
+Only confirmed (green) plates are saved in history and reports as read.
+
 - **Owner vehicle:** decided by votes over frames (the smallest vehicle box
   containing the plate, at least 3 frames, 60% of the votes), so one wrong
   frame cannot attach a plate to the wrong vehicle.
 - **OCR:** runs on the detector's own plate box (not the smoothed tracking
   box), at least 3 times, then only when the view is 15% larger/sharper.
 - **Combining readings:** a character-by-character vote. A text is reported
-  only if 2+ readings agree, or one reading is very clear (confidence >= 0.8)
-  and needed no corrections. Otherwise the plate stays "Unreadable".
+  only if 2+ readings taken at least 10 frames apart agree (readings close in
+  time repeat the same mistakes), or one reading is very clear (confidence
+  >= 0.8) and needed no corrections. Otherwise the plate stays "Unreadable".
 - **Plates without a detected vehicle** (often autos) are tracked and read too.
 - **Counting:** a vehicle counts only if seen for 0.25 s or more, and two track
   IDs with the same plate text count as one vehicle (`same_vehicle_as`).
