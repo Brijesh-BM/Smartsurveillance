@@ -17,19 +17,28 @@ looking at the frames, on one 5.6 s clip, so treat them as indications.
 | Tracking with IDs (ByteTrack) | Works | Known-position test clips: 0 ID switches for smooth motion; IDs break on reversal, long occlusion, crowds |
 | History, JSON reports, CSV export, search | Works | `tools/check_project.py` |
 | Vehicle detection: car/bus/truck/motorcycle/bicycle | Works, limited | One box per vehicle (0 duplicates on the clip; before the fix SUVs got a Car and a Truck box). Auto-rickshaws have no class: shown as Car/Truck (~10 of 33 on the clip). A road sign was detected as a truck |
-| Vehicle counting (`--track`) | Works, approximate | Clip: 33 counted vs ~29 real (2 false, 2 counted twice) |
-| Vehicle colour | Works, approximate | 11 clear cars/trucks: 6 right, 3 wrong, 2 Unknown |
+| Vehicle counting (`--track`) | Works, approximate | Clip 1 (end of tt3): 33 counted vs ~29 real (2 false, 2 counted twice). Clip 2 (start, crowded autos): 37 counted; too crowded to count by hand. A road sign is detected as a vehicle in both (use `--ignore-zone`) |
+| Vehicle colour | Works, approximate | 19 clear cars/trucks on both clips: 10 right, 6 wrong, 3 Unknown (~53%) |
 | Number plate detection (Indian) | Works | Held-out Indian photos: recall 0.97, precision 0.99. tt3: ~80 plates followed |
 | Number plate reading | Works, cautious | tt3: 4 plates confirmed, all correct; most plates stay unconfirmed |
 | Direction, time in view, line crossings | Works | Direction/line checked in unit tests; not hand-verified on video |
 | Speed, video | 4K is slow | tt3 (31 s) with plates: 677 s normal; 334 s with `--frame-step 2` (2 plates confirmed, both correct). Without plates: 281 s with `--max-width 1920 --frame-step 2` |
-| Speed, webcam | Car/Person: real time | Car/Person tracking 16-20 FPS. Vehicles + plates on the webcam run correctly but slowly (0.4-0.7 FPS measured while another job used 100% CPU; not yet measured on an idle CPU) |
+| Speed, webcam | Car/Person: real time | Car/Person tracking 16-20 FPS. Vehicles + plates on the webcam run correctly; speed not measured on a free CPU (0.4-0.7 FPS while another job used 100% CPU). Detection is ~all the work; webcam frames are no longer enlarged to 1280 px. Measure with: `python main.py webcam --detector vehicles --track --plates` (FPS is shown on screen) |
 | Speed in km/h | Not available | Needs camera calibration and a known distance |
 | Person role (Cleaner/Peon/Other) | **Future work** | Code ready, no training data; hidden from `--help` |
 | Vehicle make/model | **Future work** | No suitable data/model; hidden from `--help` |
 
 **Check everything:** `python tools/check_project.py` (a few minutes; uses a
 temporary folder, does not touch your outputs or history).
+
+**Make a zip to share/submit:** `python tools/make_submission.py` (code,
+models, samples; without venv, your runs and the training dataset). The
+training dataset can be downloaded again from
+huggingface.co/datasets/witvix/indian-truck-license-plates-sample into
+`datasets/indian_truck_plates` (non-commercial licence).
+
+**Licences:** Ultralytics YOLO is AGPL-3.0. The Indian plate model was trained
+on CC-BY-NC-4.0 data, so it may only be used non-commercially.
 
 ## Project structure
 
@@ -63,6 +72,7 @@ CarPersonDetection/
 │   └── errors.py
 ├── tools/train_plate_detector.py  fine-tunes the plate detector
 ├── tools/check_project.py         end-to-end check of every feature (PASS/FAIL)
+├── tools/make_submission.py       builds a zip of the project to share
 ├── tests/test_core.py    automated checks
 ├── models/               vehicles/, plates/, easyocr/ (+ person_classifier.pt later)
 ├── datasets/             training data (not in git)
