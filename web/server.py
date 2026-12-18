@@ -23,6 +23,29 @@ db = DrishtiDatabase()
 engine = DrishtiEngine(db=db)
 
 
+def find_media(raw: str) -> Path | None:
+    """Find a video/image/folder the user typed, so a short name like 'tt3.mp4' or 'tt3' is enough.
+
+    Looks, in order: exactly as typed (from the folder you ran the command in),
+    in the project folder, then in samples/. If no extension was typed, tries
+    every video and image extension the app knows. Returns None if nothing matches.
+    """
+    typed = Path(raw.strip().strip('"')).expanduser()
+    places = [Path.cwd(), config.PROJECT_DIR, config.PROJECT_DIR / "samples", config.PROJECT_DIR / "sample"]
+    names = [typed]
+    if not typed.suffix:
+        names += [typed.with_suffix(ext) for ext in sorted(config.VIDEO_EXTENSIONS | config.IMAGE_EXTENSIONS)]
+    for name in names:
+        if name.is_absolute():
+            if name.exists():
+                return name.resolve()
+            continue
+        for place in places:
+            if (place / name).exists():
+                return (place / name).resolve()
+    return None
+
+
 def _autoload_sources() -> None:
     raw = os.environ.get("DRISHTI_SOURCE", "").strip()
     if raw:
@@ -35,7 +58,12 @@ def _autoload_sources() -> None:
                 auto_start=True,
             )
             return
-        targets = [Path(raw).expanduser()]
+        found = find_media(raw)
+        if found is None:
+            print(f"Could not find '{raw}'; loading the samples folder instead.")
+            targets = [config.PROJECT_DIR / "samples", config.PROJECT_DIR / "sample"]
+        else:
+            targets = [found]
     else:
         targets = [config.PROJECT_DIR / "samples", config.PROJECT_DIR / "sample"]
 

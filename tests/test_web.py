@@ -191,6 +191,21 @@ class EngineTests(unittest.TestCase):
         self.assertIn("model crashed", snapshot["last_ocr_error"])
 
 
+class FindMediaTests(unittest.TestCase):
+    """A short name typed on the command line must find the file in samples/."""
+
+    def test_name_with_and_without_extension_and_case(self):
+        from web.server import find_media
+        for typed in ("tt3.mp4", "tt3", "samples/tt3.mp4", "TT3.MP4"):
+            found = find_media(typed)
+            self.assertIsNotNone(found, typed)
+            self.assertEqual(found.name.lower(), "tt3.mp4")
+
+    def test_missing_file_gives_none(self):
+        from web.server import find_media
+        self.assertIsNone(find_media("no_such_video_9.mp4"))
+
+
 class PageTests(unittest.TestCase):
     """The page (index.html) and its script (app.js) must keep agreeing with each other."""
 

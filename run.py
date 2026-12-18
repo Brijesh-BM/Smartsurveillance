@@ -72,8 +72,25 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    if args.source:
-        os.environ["DRISHTI_SOURCE"] = args.source
+    source = args.source.strip()
+    if source and not (source.isdigit() or source.startswith(("rtsp://", "http://", "https://"))):
+        # a file or folder: accept just its name (e.g. tt3.mp4 or tt3) if it is in samples/
+        from web.server import find_media
+
+        found = find_media(source)
+        if found is None:
+            from detector import config
+
+            samples = sorted(p.name for p in (config.PROJECT_DIR / "samples").glob("*") if p.is_file())
+            print(f"Could not find '{source}'.")
+            print("Looked in this folder, the project folder and samples/.")
+            if samples:
+                print("Files in samples/: " + ", ".join(samples))
+            raise SystemExit(1)
+        print(f"Will play: {found}")
+        source = str(found)
+    if source:
+        os.environ["DRISHTI_SOURCE"] = source
 
     chosen_port = _find_available_port(args.port)
     url = f"http://127.0.0.1:{chosen_port}"

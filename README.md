@@ -357,6 +357,10 @@ A dashboard on top of the same models: playlist of videos/photos/webcam/RTSP,
 seek and speed, a monitoring zone you draw, live plate cards, history,
 analytics and CSV export. It only listens on `127.0.0.1` (this computer).
 
+**Play a video straight away**: `python run.py --source tt3.mp4` (just the name is
+enough, with or without `.mp4`; it is found in `samples/`) starts playing as soon as
+the window opens. A wrong name stops with the list of files in `samples/`.
+
 **The page**: a sidebar (Live Detection, Playlist, History, Analytics, Export,
 and under Sources: Videos, Images, Live Stream, YouTube, Settings), four stat cards,
 the video with a colour key under it, and the latest plate plus recent plates beside

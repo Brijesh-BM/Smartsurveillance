@@ -236,6 +236,17 @@
       els.emptyStage.classList.remove("hidden");
     }
 
+    // a source is already chosen (for example from the command line) but its first
+    // picture is not ready yet: say "Loading", don't ask the user to upload something
+    const loading = !state.has_frame && Boolean(state.active_source) && state.status !== "error";
+    document.getElementById("empty-title").textContent = loading
+      ? `Loading ${state.active_source.name}…`
+      : "Select a sample from Playlist or drop a video/image";
+    document.getElementById("empty-sub").textContent = loading
+      ? (state.models_loaded ? "Opening the video. The first picture appears in a few seconds." : "Loading the detection models first. This takes about 10–20 seconds.")
+      : "Reads Indian number plates, cars and people from videos, photos and cameras.";
+    document.getElementById("empty-actions").classList.toggle("hidden", loading);
+
     els.iconPlay.classList.toggle("hidden", Boolean(state.is_playing));
     els.iconPause.classList.toggle("hidden", !state.is_playing);
     els.timeCurrent.textContent = state.video?.current_time || "00:00";
