@@ -22,8 +22,8 @@ looking at the frames, on one 5.6 s clip, so treat them as indications.
 | Number plate detection (Indian) | Works | Held-out Indian photos: recall 0.97, precision 0.99. tt3: ~80 plates followed |
 | Number plate reading | Works, cautious | tt3: 4 plates confirmed, all correct; most plates stay unconfirmed |
 | Direction, time in view, line crossings | Works | Direction/line checked in unit tests; not hand-verified on video |
-| Speed, video | 4K is slow | tt3 (31 s) with plates: 677 s normal; 334 s with `--frame-step 2` (2 plates confirmed, both correct). Without plates: 281 s with `--max-width 1920 --frame-step 2` |
-| Speed, webcam | Car/Person: real time | Car/Person tracking 16-20 FPS. Vehicles + plates on the webcam run correctly; speed not measured on a free CPU (0.4-0.7 FPS while another job used 100% CPU). Detection is ~all the work; webcam frames are no longer enlarged to 1280 px. Measure with: `python main.py webcam --detector vehicles --track --plates` (FPS is shown on screen) |
+| Speed, video | 4K is slow | tt3 (31 s of 4K, 928 frames) with vehicles + tracking + plates, CPU otherwise idle: 729 s normal (about 1.3 frames/s); 374 s with `--frame-step 2`, but only 2 plates confirmed instead of 4. Without plates: 281 s with `--max-width 1920 --frame-step 2` |
+| Speed, webcam | Car/Person: near real time; vehicles + plates: about 5 FPS | CPU idle, 60 frames: Car/Person tracking 13.4 FPS (16-20 FPS in earlier runs); vehicles + tracking + plates 5.2 FPS. Frames are no longer enlarged to 1280 px. Try it: `python main.py webcam --detector vehicles --track --plates` (FPS is shown on screen) |
 | Speed in km/h | Not available | Needs camera calibration and a known distance |
 | Web / desktop app "Drishti" (`run.py`) | Works, tested without a browser | Live engine, HTTP API, history, CSV tested end to end; the page itself was syntax-checked but not clicked through (see "Web app" below) |
 | Person role (Cleaner/Peon/Other) | **Future work** | Code ready, no training data; hidden from `--help` |
