@@ -43,7 +43,7 @@ on CC-BY-NC-4.0 data, so it may only be used non-commercially.
 
 ## Screenshots
 
-The Drishti web app (`python run.py --source tt2.mp4`):
+The Drishti web app (shown here on a 4K traffic clip that is not in the repository; start it with `python run.py --source tt2.mp4`):
 
 ![Live detection](docs/live.png)
 
