@@ -25,7 +25,7 @@ looking at the frames, on one 5.6 s clip, so treat them as indications.
 | Speed, video | 4K is slow | tt3 (31 s of 4K, 928 frames) with vehicles + tracking + plates, CPU otherwise idle: 729 s normal (about 1.3 frames/s); 374 s with `--frame-step 2`, but only 2 plates confirmed instead of 4. Without plates: 281 s with `--max-width 1920 --frame-step 2` |
 | Speed, webcam | Car/Person: near real time; vehicles + plates: about 5 FPS | CPU idle, 60 frames: Car/Person tracking 13.4 FPS (16-20 FPS in earlier runs); vehicles + tracking + plates 5.2 FPS. Frames are no longer enlarged to 1280 px. Try it: `python main.py webcam --detector vehicles --track --plates` (FPS is shown on screen) |
 | Speed in km/h | Not available | Needs camera calibration and a known distance |
-| Web / desktop app "Drishti" (`run.py`) | Works, tested without a browser | Live engine, HTTP API, history, CSV tested end to end; the page itself was syntax-checked but not clicked through (see "Web app" below) |
+| Web / desktop app "Drishti" (`run.py`) | Works | Live engine, HTTP API, history, CSV tested end to end; the page was opened in Edge and checked with screenshots and scripted checks. The desktop window (pywebview) itself was not tested (see "Web app" below) |
 | Person role (Cleaner/Peon/Other) | **Future work** | Code ready, no training data; hidden from `--help` |
 | Vehicle make/model | **Future work** | No suitable data/model; hidden from `--help` |
 
@@ -432,8 +432,10 @@ mean RapidOCR was wrong. The second reader loads in the background at start-up
 - Default speed settings (frame width 1280, every 3rd frame) find about 64% of the
   confident plates that full-resolution detection finds. For quality raise
   "max width" to 1920+ in the settings.
-- The page (`web/static`) was syntax-checked and its data feeds were tested
-  through the HTTP API, but it was not clicked through in a browser here.
+- The page (`web/static`) was checked in Edge (screenshots, scripted checks of
+  every screen and the settings form) and its data feeds through the HTTP API.
+  The desktop window made by pywebview was not tested; if it does not open,
+  the app falls back to a browser window.
 - Web history lives in `detection_history/drishti_events.db`, separate from the
   command-line history (`history.db`).
 
