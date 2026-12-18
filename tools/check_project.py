@@ -145,12 +145,65 @@ def main():
         expect(code == 1 and "cannot run yet" in out, out[-300:])
         return "missing file and parked feature refuse clearly"
 
+    web = {}
+
+    def web_engine():
+        from fastapi.testclient import TestClient
+        from web.server import app, engine  # after the folders above were redirected
+
+        web["client"], web["engine"] = TestClient(app), engine
+        engine.ensure_models("alpr")
+        return "models loaded"
+
+    def web_wait(limit):
+        start = time.time()
+        while time.time() - start < limit:
+            state = web["client"].get("/api/state").json()
+            if state["status"] in ("completed", "error"):
+                return state
+            time.sleep(1)
+        raise AssertionError("the web engine did not finish in time")
+
+    def web_video():
+        client = web["client"]
+        reply = client.post("/api/source/connect",
+                            json={"source_type": "video", "uri": str(clip), "auto_start": True})
+        expect(reply.status_code == 200, reply.text)
+        state = web_wait(400)
+        expect(state["status"] == "completed", state["status_message"])
+        expect(state["ocr_errors"] == 0, f"OCR errors: {state['last_ocr_error']}")
+        history = client.get("/api/history").json()
+        expect(all("verification" in row for row in history["items"]), "verification missing")
+        expect(client.get("/api/analytics").status_code == 200, "analytics failed")
+        expect("verification" in client.get("/api/export/csv").text.splitlines()[0], "csv header")
+        return f"{history['total']} plate cards, no OCR errors"
+
+    def web_combined_image():
+        import re
+
+        client, engine = web["client"], web["engine"]
+        client.post("/api/settings", json={"pipeline_mode": "combined"})
+        engine.ensure_models("combined")
+        client.post("/api/source/connect", json={"source_type": "image",
+                                                 "uri": "samples/sample_car.jpg", "auto_start": True})
+        state = web_wait(300)
+        expect(state["status"] == "completed", state["status_message"])
+        keys = list(engine._items)
+        expect(all(re.fullmatch(r"P\d+|CAR\d+|PER\d+", k) for k in keys), f"odd card keys {keys}")
+        plates = sum(1 for k in keys if re.fullmatch(r"P\d+", k))
+        expect(state["kpis"]["plates_detected"] == plates, "cars/persons counted as plates")
+        expect(any(k.startswith("CAR") for k in keys), "the car was not found")
+        engine.shutdown()
+        return f"cards {sorted(keys)}"
+
     for name, function in [
         ("Model files", models), ("Unit tests", unit_tests),
         ("Image, car/person model", image_carperson), ("Image, vehicle model", image_vehicles),
         ("Test clip", make_clip), ("Video tracking", video_tracking),
         ("Video vehicles + plates", video_plates), ("Fast video options", fast_options),
         ("History commands", history), ("Error handling", errors_handled),
+        ("Web app: load models", web_engine), ("Web app: live video + API", web_video),
+        ("Web app: combined image", web_combined_image),
     ]:
         check(name, function)
 

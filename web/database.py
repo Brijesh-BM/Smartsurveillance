@@ -49,10 +49,15 @@ class DrishtiDatabase:
                     crop_url TEXT NOT NULL,
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL,
+                    verification TEXT NOT NULL DEFAULT '',
                     UNIQUE(session_id, track_key)
                 )
                 """
             )
+            # Databases made before the "verification" column existed: add it, keep every row.
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(plate_events)")}
+            if "verification" not in columns:
+                conn.execute("ALTER TABLE plate_events ADD COLUMN verification TEXT NOT NULL DEFAULT ''")
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_plate_updated ON plate_events(updated_at DESC)"
             )
@@ -75,6 +80,7 @@ class DrishtiDatabase:
         source_type: str,
         video_time: str,
         crop_url: str,
+        verification: str = "",
     ) -> None:
         now_iso = datetime.now(timezone.utc).isoformat()
         with self._lock, self._connect() as conn:
@@ -84,14 +90,15 @@ class DrishtiDatabase:
                     session_id, track_key, plate_text, display_text, state_name,
                     category, valid_format, confidence, reads, in_zone,
                     source_name, source_type, video_time, crop_url,
-                    created_at, updated_at
+                    created_at, updated_at, verification
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(session_id, track_key) DO UPDATE SET
                     plate_text = excluded.plate_text,
                     display_text = excluded.display_text,
                     state_name = excluded.state_name,
                     valid_format = excluded.valid_format,
+                    verification = excluded.verification,
                     confidence = MAX(plate_events.confidence, excluded.confidence),
                     reads = excluded.reads,
                     in_zone = excluded.in_zone,
@@ -119,6 +126,7 @@ class DrishtiDatabase:
                     crop_url,
                     now_iso,
                     now_iso,
+                    verification,
                 ),
             )
             conn.commit()
@@ -130,9 +138,12 @@ class DrishtiDatabase:
         offset: int = 0,
         search: str | None = None,
         valid_only: bool | None = None,
+        verified_only: bool | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
         clauses: list[str] = []
         params: list[Any] = []
+        if verified_only is True:
+            clauses.append("verification = 'verified'")
         if valid_only is True:
             clauses.append("valid_format = 1")
         elif valid_only is False:
@@ -232,6 +243,7 @@ class DrishtiDatabase:
                 "state_name",
                 "category",
                 "valid_format",
+                "verification",
                 "confidence",
                 "reads",
                 "in_zone",
@@ -252,6 +264,7 @@ class DrishtiDatabase:
                     r["state_name"],
                     r["category"],
                     "true" if r["valid_format"] else "false",
+                    r.get("verification", ""),
                     f"{r['confidence']:.4f}",
                     r["reads"],
                     "true" if r["in_zone"] else "false",

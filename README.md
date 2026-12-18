@@ -25,6 +25,7 @@ looking at the frames, on one 5.6 s clip, so treat them as indications.
 | Speed, video | 4K is slow | tt3 (31 s) with plates: 677 s normal; 334 s with `--frame-step 2` (2 plates confirmed, both correct). Without plates: 281 s with `--max-width 1920 --frame-step 2` |
 | Speed, webcam | Car/Person: real time | Car/Person tracking 16-20 FPS. Vehicles + plates on the webcam run correctly; speed not measured on a free CPU (0.4-0.7 FPS while another job used 100% CPU). Detection is ~all the work; webcam frames are no longer enlarged to 1280 px. Measure with: `python main.py webcam --detector vehicles --track --plates` (FPS is shown on screen) |
 | Speed in km/h | Not available | Needs camera calibration and a known distance |
+| Web / desktop app "Drishti" (`run.py`) | Works, tested without a browser | Live engine, HTTP API, history, CSV tested end to end; the page itself was syntax-checked but not clicked through (see "Web app" below) |
 | Person role (Cleaner/Peon/Other) | **Future work** | Code ready, no training data; hidden from `--help` |
 | Vehicle make/model | **Future work** | No suitable data/model; hidden from `--help` |
 
@@ -71,6 +72,8 @@ CarPersonDetection/
 │   ├── history_cli.py    prints the history
 │   └── errors.py
 ├── tools/train_plate_detector.py  fine-tunes the plate detector
+├── run.py + web/                  Drishti web/desktop app (see "Web app")
+├── tests/test_web.py              checks of the web app logic
 ├── tools/check_project.py         end-to-end check of every feature (PASS/FAIL)
 ├── tools/make_submission.py       builds a zip of the project to share
 ├── tests/test_core.py    automated checks
@@ -339,6 +342,53 @@ Install for this feature: `easyocr` is installed **without** its
 python -m pip install --no-deps easyocr==1.7.2
 python -m pip install -r requirements-vehicles.txt
 ```
+
+## Web app "Drishti" (desktop window / browser)
+
+```powershell
+pip install -r requirements-web.txt          # after requirements.txt and requirements-vehicles.txt
+python run.py                                 # opens a desktop window; plates + car/person
+python run.py --mode combined --source samples\tt3.mp4
+python run.py --web                           # only the server, open http://127.0.0.1:8000
+Launch_Drishti.bat                            # double-click version
+```
+
+A dashboard on top of the same models: playlist of videos/photos/webcam/RTSP,
+seek and speed, a monitoring zone you draw, live plate cards, history,
+analytics and CSV export. It only listens on `127.0.0.1` (this computer).
+
+**Plate reading in the app** (`web/`): plates are found on a reduced frame
+(fast) but read from the full-resolution frame (sharp); reading runs in a
+background thread so the video never freezes; junk boxes are filtered (shape,
+sharpness, clipped at the edge, not inside a vehicle).
+
+**How sure is a plate? (colour on the video, badge on the card)**
+
+| Tier | Meaning |
+|---|---|
+| Verified (green) | Two different OCR engines (RapidOCR, then EasyOCR) agree on the text |
+| Probable (blue) | RapidOCR confirmed it, the second engine has not confirmed it |
+| Disputed (red) | The second engine confirmed a *different* text |
+| Candidate (amber) | Best guess so far, not confirmed |
+
+Measured on 40 hand-checked plates of `tt3.mp4` (replay of saved crops):
+verified 7 of 7 correct; probable 16 right, 8 wrong; the one disputed plate
+was wrong. RapidOCR alone makes systematic mistakes (mostly 4 read as 2), so
+"Probable" is **not** a guarantee. A confirmed plate is not overwritten by later
+weaker readings. In a single photo the same tiers apply with one reading each;
+the two readers then disagree on about 45% of plates, so "Disputed" does not
+mean RapidOCR was wrong. The second reader loads in the background at start-up
+(about 25 s) and costs about 0.5 s per read; turn it off with the setting
+`verify_plates: false`.
+
+**Known limits of the app:**
+- Default speed settings (frame width 1280, every 3rd frame) find about 64% of the
+  confident plates that full-resolution detection finds. For quality raise
+  "max width" to 1920+ in the settings.
+- The page (`web/static`) was syntax-checked and its data feeds were tested
+  through the HTTP API, but it was not clicked through in a browser here.
+- Web history lives in `detection_history/drishti_events.db`, separate from the
+  command-line history (`history.db`).
 
 ## Class names
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import shutil
 import subprocess
 import threading
@@ -15,14 +16,20 @@ import numpy as np
 from PIL import Image
 
 from detector import config
+from detector.errors import DetectionError
 from detector.license_plate_detector import PlateDetector
 from detector.model import CarPersonDetector
 from detector.plate_tracker import crop_quality
 from detector.tracker import build_tracker, tracker_settings
 from detector.vehicle_detector import COCO_VEHICLES, VehicleDetector
+from detector.vehicle_pipeline import PlateVotes
 from web.database import DrishtiDatabase
 from web.fast_ocr import FastPlateReader, RollingPlateVoter, is_readable_plate_crop
 from web.state_names import format_plate_display, resolve_plate_state
+from web.verify import VERIFIED, DISPUTED, SecondReader, counts_as_valid, plate_tier
+
+log = logging.getLogger("drishti")
+VERIFY_MAX_READS = 6  # second-reader readings per plate (about 0.5 s each)
 
 CROPS_DIR = config.OUTPUT_DIR / "web_crops"
 UPLOADS_DIR = config.OUTPUT_DIR / "web_uploads"
@@ -116,6 +123,7 @@ class DetectionCardItem:
     video_time: str
     crop_url: str
     last_seen: float
+    verification: str = ""  # "verified" | "probable" | "disputed" | "" (plates only)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -130,6 +138,7 @@ class DetectionCardItem:
             "in_zone": self.in_zone,
             "video_time": self.video_time,
             "crop_url": self.crop_url,
+            "verification": self.verification,
         }
 
 
@@ -145,6 +154,11 @@ class AsyncPlateTrack:
     in_zone: bool = True
     video_time: str = "00:00"
     crop_url: str = ""
+    # Second opinion from a different OCR engine (see web/verify.py)
+    verify_votes: PlateVotes = field(default_factory=PlateVotes)
+    verify_pending: Future | None = None
+    last_verify_frame: int = -(10**9)
+    verification: str = ""
 
 
 class DrishtiEngine:
@@ -156,6 +170,13 @@ class DrishtiEngine:
         self._state_lock = threading.Lock()
         self._frame_cond = threading.Condition()
         self._ocr_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="drishti-ocr")
+        self._verify_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="drishti-verify")
+        self._second_reader = SecondReader()
+        self.verify_plates = True  # cross-check plates with a second OCR engine
+        self._verify_failed = False
+        self._second_reader_warming = False
+        self._ocr_errors = 0
+        self.last_ocr_error: str | None = None
 
         self._plate_detector: PlateDetector | None = None
         self._vehicle_detector: VehicleDetector | None = None
@@ -232,6 +253,11 @@ class DrishtiEngine:
                 if self._plate_reader is None:
                     self._plate_reader = FastPlateReader()
                     self._plate_reader.read(np.zeros((48, 128, 3), dtype=np.uint8))
+                if self.verify_plates and not self._second_reader_warming:
+                    # Load the second reader in its own thread now, so it is ready
+                    # long before the first plate needs it (it takes ~25 s).
+                    self._second_reader_warming = True
+                    self._verify_executor.submit(self._warm_second_reader)
             if target_mode in ("carperson", "combined"):
                 if self._car_person is None:
                     self._car_person = CarPersonDetector(
@@ -250,8 +276,31 @@ class DrishtiEngine:
 
         threading.Thread(target=_load, daemon=True).start()
 
-    def _reset_session(self) -> None:
+    def _note_ocr_error(self, where: str, exc: Exception) -> None:
+        """Count and log an OCR failure instead of hiding it."""
         with self._state_lock:
+            self._ocr_errors += 1
+            self.last_ocr_error = f"{where}: {exc}"
+            first = self._ocr_errors <= 3
+        if first:
+            log.warning("%s failed: %s", where, exc, exc_info=True)
+
+    def _warm_second_reader(self) -> None:
+        try:
+            self._second_reader.warm()
+        except Exception as exc:  # not installed: plates simply stay "probable"
+            self._note_ocr_error("Second reader", exc)
+            self._verify_failed = True
+
+    def _reset_session(self) -> None:
+        # Start the car/person tracker from scratch: it is created with persist=True,
+        # so without this IDs keep counting up and old tracks attach to the new video.
+        predictor = getattr(getattr(self._car_person, "model", None), "predictor", None)
+        if predictor is not None:
+            predictor.trackers = []
+        with self._state_lock:
+            self._ocr_errors = 0
+            self.last_ocr_error = None
             self.session_id = uuid.uuid4().hex[:12]
             self._items.clear()
             self._recent_order.clear()
@@ -336,6 +385,7 @@ class DrishtiEngine:
         with self._frame_cond:
             self._frame_cond.notify_all()
         self._ocr_executor.shutdown(wait=False, cancel_futures=True)
+        self._verify_executor.shutdown(wait=False, cancel_futures=True)
 
     def set_playback(
         self,
@@ -410,6 +460,10 @@ class DrishtiEngine:
                 self.detect_imgsz = 960 if val >= 1920 or val == 0 else 640
             if "zone_filter_only" in payload:
                 self.zone_filter_only = bool(payload["zone_filter_only"])
+            if "verify_plates" in payload:
+                self.verify_plates = bool(payload["verify_plates"])
+                if self.verify_plates:
+                    self._verify_failed = False  # try the second reader again
         if mode_changed:
             self.warmup_async()
 
@@ -490,6 +544,7 @@ class DrishtiEngine:
         source_type: str,
         video_time: str,
         crop_url: str,
+        verification: str = "",
     ) -> None:
         with self._state_lock:
             existing = self._items.get(track_key)
@@ -507,6 +562,7 @@ class DrishtiEngine:
                 video_time=video_time,
                 crop_url=final_crop,
                 last_seen=time.time(),
+                verification=verification,
             )
             self._items[track_key] = item
             if track_key in self._recent_order:
@@ -529,6 +585,7 @@ class DrishtiEngine:
             source_type=source_type,
             video_time=video_time,
             crop_url=final_crop,
+            verification=verification,
         )
 
     def _draw_label(
@@ -616,6 +673,42 @@ class DrishtiEngine:
             accepted.append((box, float(c)))
         return accepted
 
+    @staticmethod
+    def _tier_color(verification: str, confirmed: bool) -> tuple[int, int, int]:
+        """BGR colour of a plate box: green verified, blue probable, red disputed, amber unsure."""
+        if verification == VERIFIED:
+            return (94, 197, 34)
+        if verification == DISPUTED:
+            return (60, 60, 230)
+        if confirmed:  # probable: confirmed by the first reader only
+            return (255, 190, 70)
+        return (59, 175, 255)
+
+    def _record_plate_track(self, t: AsyncPlateTrack, source_name: str, source_type: str) -> None:
+        """Save/refresh the card of one plate track, with its verification tier."""
+        summary = t.voter.summary()
+        text = summary.text or summary.candidate or ""
+        if not text:
+            return
+        second = t.verify_votes.summary() if t.verify_votes.readings else None
+        t.verification = plate_tier(text, summary.status == "Read", second)
+        self._record_item(
+            track_key=f"P{t.plate_id}",
+            plate_text=text,
+            display_text=format_plate_display(text),
+            state_name=resolve_plate_state(text),
+            category="Plate",
+            valid_format=counts_as_valid(t.verification),
+            confidence=max(t.confidence, summary.confidence),
+            reads=max(1, summary.readings),
+            in_zone=t.in_zone,
+            source_name=source_name,
+            source_type=source_type,
+            video_time=t.video_time,
+            crop_url=t.crop_url,
+            verification=t.verification,
+        )
+
     def _harvest_async_ocr(
         self,
         tracks: dict[int, AsyncPlateTrack],
@@ -624,40 +717,64 @@ class DrishtiEngine:
     ) -> None:
         total_reads = 0
         for t in tracks.values():
+            changed = False
             if t.pending_future is not None and t.pending_future.done():
                 try:
                     reading, frame_num, quality = t.pending_future.result()
                     t.voter.add(reading, frame_num, quality)
-                    summary = t.voter.summary()
-                    raw_text = summary.text or summary.candidate or ""
-                    valid = summary.status == "Read"
-                    if not raw_text:
-                        continue
-                    track_key = f"P{t.plate_id}"
-                    display = format_plate_display(raw_text)
-                    state_name = resolve_plate_state(raw_text)
-                    self._record_item(
-                        track_key=track_key,
-                        plate_text=raw_text,
-                        display_text=display,
-                        state_name=state_name,
-                        category="Plate",
-                        valid_format=valid,
-                        confidence=max(t.confidence, summary.confidence),
-                        reads=max(1, summary.readings),
-                        in_zone=t.in_zone,
-                        source_name=source_name,
-                        source_type=source_type,
-                        video_time=t.video_time,
-                        crop_url=t.crop_url,
-                    )
-                except Exception:
-                    pass
+                    changed = True
+                except Exception as exc:
+                    self._note_ocr_error("OCR", exc)
                 finally:
                     t.pending_future = None
+            if t.verify_pending is not None and t.verify_pending.done():
+                try:
+                    reading, frame_num = t.verify_pending.result()
+                    t.verify_votes.add(reading, frame_num)
+                    changed = True
+                except Exception as exc:
+                    self._note_ocr_error("Second reader", exc)
+                    if isinstance(exc, (ImportError, DetectionError)):
+                        # Not installed / cannot load: stop trying, plates stay "probable".
+                        self._verify_failed = True
+                finally:
+                    t.verify_pending = None
+            if changed:
+                self._record_plate_track(t, source_name, source_type)
             total_reads += t.voter.total_readings
         with self._state_lock:
             self._total_reads = total_reads
+
+    def _submit_verify_if_needed(
+        self,
+        raw_frame: np.ndarray,
+        frame_number: int,
+        track: AsyncPlateTrack,
+        full_box: tuple[int, int, int, int],
+    ) -> None:
+        """Ask the second OCR engine to read this plate again (slow, so only now and then)."""
+        if not self.verify_plates or self._verify_failed or track.verify_pending is not None:
+            return
+        summary = track.voter.summary()
+        if not (summary.text or summary.candidate):
+            return  # the first reader has no idea yet: nothing to cross-check
+        votes = track.verify_votes
+        if len(votes.readings) >= VERIFY_MAX_READS or votes.summary()["status"] == "Read":
+            return
+        if frame_number - track.last_verify_frame < config.PLATE_INDEPENDENT_FRAMES:
+            return  # readings a few frames apart repeat the same mistakes
+        rh, rw = raw_frame.shape[:2]
+        x1, y1, x2, y2 = full_box
+        crop = raw_frame[y1:y2, x1:x2]
+        readable, _ = is_readable_plate_crop(crop, full_box, rw, rh)
+        if not readable:
+            return
+        track.last_verify_frame = frame_number
+        crop_copy = crop.copy()
+        reader = self._second_reader
+        track.verify_pending = self._verify_executor.submit(
+            lambda: (reader.read(crop_copy), frame_number)
+        )
 
     def _submit_ocr_if_needed(
         self,
@@ -695,6 +812,22 @@ class DrishtiEngine:
 
         track.pending_future = self._ocr_executor.submit(_job)
 
+    def _image_tier(self, text: str, crop: np.ndarray) -> str:
+        """Tier of a plate read once from a single photo (probable / verified / disputed)."""
+        if not text:
+            return ""
+        second = None
+        if self.verify_plates and not self._verify_failed:
+            try:
+                other = self._second_reader.read(crop)
+                if other.valid_format and other.text:
+                    second = {"status": "Read", "text": other.text}
+            except Exception as exc:  # EasyOCR missing or failed: the plate stays "probable"
+                self._note_ocr_error("Second reader", exc)
+                if isinstance(exc, (ImportError, DetectionError)):
+                    self._verify_failed = True
+        return plate_tier(text, True, second)
+
     def _process_alpr_image(self, frame: np.ndarray, source_name: str) -> np.ndarray:
         annotated = self._draw_zone_overlay(frame.copy())
         h, w = annotated.shape[:2]
@@ -713,14 +846,15 @@ class DrishtiEngine:
             track_key = f"P{self._image_seq}"
             reading = self._plate_reader.read(crop) if self._plate_reader else None
             raw_text = (reading.text if reading and reading.valid_format else "")
-            valid = bool(reading and reading.valid_format)
+            tier = self._image_tier(raw_text, crop)
+            valid = counts_as_valid(tier)
             display = format_plate_display(raw_text) if raw_text else "Unreadable"
             state_name = resolve_plate_state(raw_text) if raw_text else "Unknown"
             with self._state_lock:
                 self._total_reads += 1
-            color = (94, 197, 34) if valid else (59, 175, 255)
+            color = self._tier_color(tier, bool(raw_text))
             self._draw_label(annotated, box, display, color)
-            if valid:
+            if raw_text:
                 crop_url = self._save_crop(frame, box, track_key, pconf)
                 self._record_item(
                     track_key=track_key,
@@ -728,7 +862,7 @@ class DrishtiEngine:
                     display_text=display,
                     state_name=state_name,
                     category="Plate",
-                    valid_format=True,
+                    valid_format=valid,
                     confidence=max(pconf, reading.ocr_confidence if reading else 0.0),
                     reads=1,
                     in_zone=in_zone,
@@ -736,6 +870,7 @@ class DrishtiEngine:
                     source_type="image",
                     video_time="00:00",
                     crop_url=crop_url,
+                    verification=tier,
                 )
         return annotated
 
@@ -747,8 +882,15 @@ class DrishtiEngine:
         source_name: str,
         source_type: str,
         video_time: str,
+        canvas: np.ndarray | None = None,
     ) -> np.ndarray:
-        annotated = self._draw_zone_overlay(frame.copy())
+        """Detect on `frame` (always the clean picture) and draw on `canvas`.
+
+        In combined mode the canvas already has the plate boxes on it; detecting on
+        that picture would let drawn boxes and labels confuse the detector and end
+        up inside the saved crops.
+        """
+        annotated = canvas if canvas is not None else self._draw_zone_overlay(frame.copy())
         h, w = annotated.shape[:2]
         assert self._car_person is not None
 
@@ -795,7 +937,8 @@ class DrishtiEngine:
             color = (94, 197, 34) if cname == "Car" else (248, 189, 56)
             label = f"{cname.upper()} #{tid}"
             self._draw_label(annotated, tuple(bbox), f"{label} {int(conf * 100)}%", color)
-            track_key = f"{cname[0]}{tid}"
+            # CAR12 / PER5: must never equal a plate key such as P5 (they share one table).
+            track_key = f"{cname[:3].upper()}{tid}"
             with self._state_lock:
                 prev = self._items.get(track_key)
                 self._total_reads += 1
@@ -854,7 +997,8 @@ class DrishtiEngine:
                 annotated = self._process_alpr_image(frame, item.name)
                 if mode == "combined":
                     annotated = self._process_carperson_frame(
-                        annotated, False, source_name=item.name, source_type="image", video_time="00:00"
+                        frame, False, source_name=item.name, source_type="image",
+                        video_time="00:00", canvas=annotated,
                     )
             dt_ms = (time.perf_counter() - t0) * 1000.0
             with self._state_lock:
@@ -902,7 +1046,8 @@ class DrishtiEngine:
                 tracker_settings(
                     config.PLATE_CONFIDENCE,
                     config.PLATE_TRACK_LOW_CONFIDENCE,
-                    max(1, round(config.TRACK_BUFFER_SECONDS * src_fps)),
+                    # The tracker only sees every frame_step-th frame, so 2 s is fewer of them.
+                    max(1, round(config.TRACK_BUFFER_SECONDS * src_fps / max(1, self.frame_step))),
                     config.PLATE_MATCH_THRESHOLD,
                     False,
                 )
@@ -1082,28 +1227,9 @@ class DrishtiEngine:
 
                 if raw_conf >= self.plate_conf:
                     self._submit_ocr_if_needed(raw_frame, scale_to_raw, frame_idx, t, raw_det_box)
+                    self._submit_verify_if_needed(raw_frame, frame_idx, t, full_box)
 
-                summary = t.voter.summary()
-                raw_text = summary.text or summary.candidate or ""
-                valid = summary.status == "Read"
-                if raw_text:
-                    display = format_plate_display(raw_text)
-                    state_name = resolve_plate_state(raw_text)
-                    self._record_item(
-                        track_key=f"P{pid}",
-                        plate_text=raw_text,
-                        display_text=display,
-                        state_name=state_name,
-                        category="Plate",
-                        valid_format=valid,
-                        confidence=max(conf, summary.confidence),
-                        reads=max(1, summary.readings),
-                        in_zone=in_zone,
-                        source_name=item.name,
-                        source_type=item.source_type,
-                        video_time=vtime,
-                        crop_url=t.crop_url,
-                    )
+                self._record_plate_track(t, item.name, item.source_type)
                 visible_ids.append(pid)
             last_visible_ids = visible_ids
 
@@ -1116,14 +1242,15 @@ class DrishtiEngine:
             raw_text = summary.text or summary.candidate or ""
             valid = summary.status == "Read"
             display = format_plate_display(raw_text) if raw_text else f"VERIFYING #{pid}"
-            color = (94, 197, 34) if valid else (59, 175, 255)
+            color = self._tier_color(t.verification, valid)
             if not t.in_zone:
                 color = (120, 130, 145)
             self._draw_label(annotated, t.box, display, color)
 
         if mode == "combined" and run_det:
             annotated = self._process_carperson_frame(
-                annotated, True, source_name=item.name, source_type=item.source_type, video_time=vtime
+                frame, True, source_name=item.name, source_type=item.source_type,
+                video_time=vtime, canvas=annotated,
             )
         return annotated, last_visible_ids
 
@@ -1158,13 +1285,18 @@ class DrishtiEngine:
     def get_state_snapshot(self) -> dict[str, Any]:
         with self._state_lock:
             items = list(self._items.values())
-            detected_count = len(items)
-            unique_texts = {
-                i.plate_text for i in items if i.valid_format and i.plate_text
-            }
-            unique_count = len(unique_texts) if unique_texts else detected_count
-            valid_count = sum(1 for i in items if i.valid_format)
-            valid_pct = round((valid_count / detected_count) * 100, 1) if detected_count else 0.0
+            if self.pipeline_mode == "carperson":
+                # No plates here: every card is one tracked car or person.
+                detected_count = unique_count = len(items)
+                valid_pct = 100.0 if items else 0.0
+            else:
+                # Only plates count as plates (cars/persons in combined mode do not), and
+                # "unique plates" are distinct CONFIRMED texts: never a guess.
+                plates = [i for i in items if i.category == "Plate"]
+                confirmed = [i for i in plates if i.valid_format and i.plate_text]
+                detected_count = len(plates)
+                unique_count = len({i.plate_text for i in confirmed})
+                valid_pct = round(len(confirmed) / len(plates) * 100, 1) if plates else 0.0
 
             latest = (
                 self._items[self._latest_key].to_dict()
@@ -1184,6 +1316,12 @@ class DrishtiEngine:
                 "has_frame": self._latest_jpeg is not None,
                 "frame_seq": self._frame_seq,
                 "device_label": self.device_label,
+                "ocr_errors": self._ocr_errors,
+                "last_ocr_error": self.last_ocr_error,
+                "verification": {
+                    "enabled": self.verify_plates and not self._verify_failed,
+                    "failed": self._verify_failed,
+                },
                 "models_loaded": self.models_loaded,
                 "model_error": self.model_error,
                 "pipeline_mode": self.pipeline_mode,

@@ -232,8 +232,9 @@
     if (latest) {
       els.latestNewBadge.classList.toggle("hidden", latest.track_key === lastTrackKey && lastTrackKey !== null);
       lastTrackKey = latest.track_key;
-      els.latestStatusPill.classList.toggle("pending", !latest.valid_format);
-      els.latestStatusText.textContent = latest.valid_format ? "VALID PLATE" : "CANDIDATE";
+      const latestStatus = statusInfo(latest);
+      els.latestStatusPill.classList.toggle("pending", latestStatus.pending);
+      els.latestStatusText.textContent = latestStatus.pill;
       els.latestLabel.textContent = latest.display_text || "—";
       els.latestState.textContent = latest.state_name || "—";
       els.latestReads.textContent = String(latest.reads || 0);
@@ -268,7 +269,7 @@
               <div class="recent-sub">${escapeHtml(item.state_name)} · ${item.reads} read${item.reads === 1 ? "" : "s"}</div>
             </div>
             <div class="recent-right">
-              <div class="recent-status ${item.valid_format ? "" : "pending"}">${item.valid_format ? "Valid" : "Reading"}</div>
+              <div class="recent-status ${statusInfo(item).pending ? "pending" : ""}">${statusInfo(item).label}</div>
               <div class="recent-time">${item.video_time}</div>
             </div>
           </div>`
@@ -313,6 +314,7 @@
     const params = new URLSearchParams({ limit: "100" });
     if (search) params.set("search", search);
     if (filter === "valid") params.set("valid_only", "true");
+    if (filter === "verified") params.set("verified_only", "true");
     const data = await apiJson(`/api/history?${params.toString()}`);
     const rows = data.items || [];
     if (rows.length === 0) {
@@ -326,7 +328,7 @@
           <td>${r.crop_url ? `<img class="table-thumb" src="${r.crop_url}" alt="${escapeHtml(r.display_text)}" />` : "—"}</td>
           <td><strong>${escapeHtml(r.display_text)}</strong></td>
           <td>${escapeHtml(r.state_name)}</td>
-          <td>${r.valid_format ? "Valid" : "Candidate"}</td>
+          <td>${statusInfo(r).label === "Reading" ? "Candidate" : statusInfo(r).label}</td>
           <td>${r.reads}</td>
           <td>${escapeHtml(r.source_name)}</td>
           <td>${escapeHtml(r.video_time)}</td>
@@ -437,6 +439,24 @@
     }
     draftPoints = [];
     redrawZoneCanvas();
+  }
+
+  // How sure are we about this card? Plates: verified (two readers agree), probable
+  // (one reader), disputed (readers disagree), otherwise still a candidate.
+  function statusInfo(item) {
+    if (item.category && item.category !== "Plate") {
+      return { label: "Detected", pill: "DETECTED", pending: false };
+    }
+    switch (item.verification) {
+      case "verified":
+        return { label: "Verified", pill: "VERIFIED PLATE", pending: false };
+      case "probable":
+        return { label: "Probable", pill: "PROBABLE PLATE", pending: true };
+      case "disputed":
+        return { label: "Disputed", pill: "READERS DISAGREE", pending: true };
+      default:
+        return { label: item.valid_format ? "Valid" : "Reading", pill: item.valid_format ? "VALID PLATE" : "CANDIDATE", pending: !item.valid_format };
+    }
   }
 
   function escapeHtml(str) {

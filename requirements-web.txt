@@ -1,8 +1,14 @@
-fastapi>=0.115.0
-uvicorn>=0.32.0
-websockets>=13.0
-python-multipart>=0.0.12
-onnxruntime>=1.24.0
-rapidocr-onnxruntime>=1.2.0
-fast-plate-ocr>=1.1.0
-pywebview>=6.0
+# Extra packages for the Drishti web / desktop app (python run.py). Install AFTER
+# requirements.txt and requirements-vehicles.txt (the second plate reader, EasyOCR,
+# comes from there). Versions are the ones this app was tested with.
+fastapi==0.168.0
+uvicorn==0.56.0
+websockets==17.4
+python-multipart==0.0.34
+onnxruntime==1.32.0
+rapidocr-onnxruntime==1.2.3
+pywebview==6.2.1
+# Only to run the tests that call the HTTP API:  httpx==0.29.0
+# Optional, only for YouTube links:  yt-dlp
+# (fast-plate-ocr was listed before but nothing used it, and it wants
+#  opencv-python-headless, which breaks the video windows: removed.)

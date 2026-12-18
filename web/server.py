@@ -251,9 +251,11 @@ def get_history(
     offset: int = 0,
     search: str | None = None,
     valid_only: bool | None = None,
+    verified_only: bool | None = None,
 ) -> dict[str, Any]:
     items, total = db.list_events(
-        limit=limit, offset=offset, search=search, valid_only=valid_only
+        limit=limit, offset=offset, search=search, valid_only=valid_only,
+        verified_only=verified_only,
     )
     return {"items": items, "total": total}
 

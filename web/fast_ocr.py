@@ -176,16 +176,31 @@ class RollingVoteSummary:
 class RollingPlateVoter:
     """Sharpness- and confidence-weighted 5-frame Bayesian voter."""
 
+    # A confirmed plate is only replaced by a different text that has this many
+    # times more evidence (summed over ALL readings, not just the last window).
+    TAKEOVER_FACTOR = 1.5
+
     def __init__(self, window: int = 5) -> None:
         self.history: deque[tuple[PlateReading, int, float]] = deque(maxlen=window)
         self.total_readings = 0
         self.last_frame = -(10**9)
+        # All-time memory, so a confirmed plate is not forgotten when the 5-reading
+        # window fills with later, blurrier readings.
+        self._confirmed_text: str | None = None
+        self._evidence: Counter[str] = Counter()  # text -> summed weight, every reading
+        self._agree: Counter[str] = Counter()  # text -> number of readings
+        self._best_conf: dict[str, float] = {}  # text -> best OCR confidence
 
     def add(self, reading: PlateReading, frame_number: int, quality: float = 200.0) -> None:
         self.total_readings += 1
         self.last_frame = frame_number
         if reading.valid_format and reading.text:
             self.history.append((reading, frame_number, quality))
+            self._evidence[reading.text] += self._weight(reading, quality)
+            self._agree[reading.text] += 1
+            self._best_conf[reading.text] = max(
+                self._best_conf.get(reading.text, 0.0), reading.ocr_confidence
+            )
 
     @staticmethod
     def _weight(reading: PlateReading, quality: float) -> float:
@@ -235,7 +250,19 @@ class RollingPlateVoter:
         confirmed = (agreeing >= 2 and best_conf >= 0.65) or (
             best_corr == 0 and best_conf >= 0.80
         )
+        kept = self._confirmed_text
+        if kept is not None and not (
+            confirmed
+            and best_text != kept
+            and self._evidence[best_text] > self.TAKEOVER_FACTOR * self._evidence[kept]
+        ):
+            # Already confirmed, and nothing clearly stronger has appeared: keep it.
+            return RollingVoteSummary(
+                kept, None, "Read", round(self._evidence[kept], 2), self.total_readings,
+                self._agree[kept], self._best_conf.get(kept, 0.0),
+            )
         if confirmed:
+            self._confirmed_text = best_text
             return RollingVoteSummary(
                 best_text, None, "Read", round(total_score, 2), self.total_readings, agreeing, best_conf
             )
