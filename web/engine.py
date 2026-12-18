@@ -1289,6 +1289,7 @@ class DrishtiEngine:
                 # No plates here: every card is one tracked car or person.
                 detected_count = unique_count = len(items)
                 valid_pct = 100.0 if items else 0.0
+                verified_count = 0
             else:
                 # Only plates count as plates (cars/persons in combined mode do not), and
                 # "unique plates" are distinct CONFIRMED texts: never a guess.
@@ -1297,6 +1298,7 @@ class DrishtiEngine:
                 detected_count = len(plates)
                 unique_count = len({i.plate_text for i in confirmed})
                 valid_pct = round(len(confirmed) / len(plates) * 100, 1) if plates else 0.0
+                verified_count = len({i.plate_text for i in plates if i.verification == "verified"})
 
             latest = (
                 self._items[self._latest_key].to_dict()
@@ -1341,6 +1343,7 @@ class DrishtiEngine:
                     "unique_plates": unique_count,
                     "total_reads": self._total_reads,
                     "valid_pct": valid_pct,
+                    "verified_plates": verified_count,
                 },
                 "latest_detection": latest,
                 "recent_detections": recent,
@@ -1357,5 +1360,6 @@ class DrishtiEngine:
                     "frame_step": self.frame_step,
                     "max_width": self.max_width,
                     "zone_filter_only": self.zone_filter_only,
+                    "verify_plates": self.verify_plates,
                 },
             }

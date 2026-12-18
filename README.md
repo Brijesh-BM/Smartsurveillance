@@ -357,6 +357,15 @@ A dashboard on top of the same models: playlist of videos/photos/webcam/RTSP,
 seek and speed, a monitoring zone you draw, live plate cards, history,
 analytics and CSV export. It only listens on `127.0.0.1` (this computer).
 
+**The page**: a sidebar (Live Detection, Playlist, History, Analytics, Export,
+and under Sources: Videos, Images, Live Stream, YouTube, Settings), four stat cards,
+the video with a colour key under it, and the latest plate plus recent plates beside
+it. The look is a calm "printed register": warm paper, dark ink, serif headings, the
+latest number shown in a plate-style frame. Messages appear as a short note at the
+bottom instead of pop-up boxes. The Settings page shows the values the program is
+really using (it used to show fixed defaults, so pressing Apply could silently change
+them). An alternative top-tabs layout is kept on the git branch `ui-top-tabs-alt`.
+
 **Plate reading in the app** (`web/`): plates are found on a reduced frame
 (fast) but read from the full-resolution frame (sharp); reading runs in a
 background thread so the video never freezes; junk boxes are filtered (shape,

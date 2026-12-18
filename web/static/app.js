@@ -91,8 +91,19 @@
     els.navItems.forEach((btn) => btn.classList.toggle("active", btn.dataset.view === view));
     els.viewPanes.forEach((pane) => pane.classList.toggle("active", pane.id === `view-${view}`));
     els.pageTitle.textContent = VIEW_TITLES[view] || "Live Detection";
+    if (view === "settings" && appState) syncSettingsForm(appState.settings);
     if (view === "history") loadHistory();
     if (view === "analytics") loadAnalytics();
+  }
+
+  let toastTimer = null;
+  function notify(message, isProblem = false) {
+    const toast = document.getElementById("toast");
+    toast.textContent = message;
+    toast.classList.toggle("problem", isProblem);
+    toast.classList.remove("hidden");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.add("hidden"), isProblem ? 8000 : 3000);
   }
 
   async function apiJson(url, options = {}) {
@@ -124,7 +135,7 @@
       if (data.state) renderState(data.state);
       switchView("live");
     } catch (err) {
-      alert(err.message);
+      notify(err.message, true);
     }
   }
 
@@ -137,7 +148,7 @@
       if (data.state) renderState(data.state);
       switchView("live");
     } catch (err) {
-      alert(err.message);
+      notify(err.message, true);
     }
   }
 
@@ -153,17 +164,20 @@
     els.sidebarPipeline.textContent = `${flow} · ${fps} fps`;
     els.playlistCount.textContent = String((state.playlist || []).length);
 
-    if (state.pipeline_mode === "carperson") {
-      els.kpiLbl1.textContent = "Objects detected";
-      els.kpiLbl2.textContent = "Unique tracks";
-      els.kpiPatternSub.textContent = "Car & Person model";
-      els.latestMeta1Lbl.textContent = "Class";
-    } else {
+    const platesMode = state.pipeline_mode !== "carperson";
+    if (platesMode) {
       els.kpiLbl1.textContent = "Plates detected";
       els.kpiLbl2.textContent = "Unique plates";
-      els.kpiPatternSub.textContent = "Indian plate pattern";
       els.latestMeta1Lbl.textContent = "State";
+    } else {
+      els.kpiLbl1.textContent = "Objects detected";
+      els.kpiLbl2.textContent = "Unique tracks";
+      els.latestMeta1Lbl.textContent = "Class";
     }
+    document.getElementById("kpi-unique-note").textContent = platesMode
+      ? "different numbers confirmed"
+      : "each followed from frame to frame";
+    els.kpiLatency.textContent = platesMode ? "each plate is read several times" : "one box per car or person";
 
     els.livePill.classList.remove("live", "idle", "error");
     if (state.status === "playing") {
@@ -186,8 +200,12 @@
       state.status === "playing" ? "Tracking" : state.models_loaded ? "Ready" : "Loading models";
     els.kpiUnique.textContent = k.unique_plates ?? 0;
     els.kpiReads.textContent = k.total_reads ?? 0;
-    els.kpiLatency.textContent = `OCR voting · ${state.video?.latency_ms ?? 0} ms`;
+    els.kpiLatency.title = `The last frame took ${state.video?.latency_ms ?? 0} ms to process`;
     els.kpiValid.textContent = `${k.valid_pct ?? 0}%`;
+    els.kpiPatternSub.textContent = platesMode
+      ? `${k.verified_plates ?? 0} verified by two readers`
+      : "Car & Person model";
+    if (!settingsSynced && state.settings) syncSettingsForm(state.settings);
 
     if (state.active_source) {
       els.sourceNameChip.textContent = state.active_source.name;
@@ -233,9 +251,10 @@
       els.latestNewBadge.classList.toggle("hidden", latest.track_key === lastTrackKey && lastTrackKey !== null);
       lastTrackKey = latest.track_key;
       const latestStatus = statusInfo(latest);
-      els.latestStatusPill.classList.toggle("pending", latestStatus.pending);
+      els.latestStatusPill.dataset.tier = latestStatus.tier;
       els.latestStatusText.textContent = latestStatus.pill;
       els.latestLabel.textContent = latest.display_text || "—";
+      els.latestLabel.className = "latest-main-label " + (latest.category === "Plate" ? "plate-frame" : "object-label");
       els.latestState.textContent = latest.state_name || "—";
       els.latestReads.textContent = String(latest.reads || 0);
       els.latestTime.textContent = latest.video_time || "—";
@@ -243,11 +262,16 @@
         els.latestCropImg.src = latest.crop_url;
         els.latestCropImg.classList.remove("hidden");
         els.latestCropPlaceholder.classList.add("hidden");
+      } else {
+        els.latestCropImg.classList.add("hidden");
+        els.latestCropPlaceholder.classList.remove("hidden");
       }
     } else {
       els.latestNewBadge.classList.add("hidden");
+      els.latestStatusPill.dataset.tier = "none";
       els.latestStatusText.textContent = "WAITING";
       els.latestLabel.textContent = "—";
+      els.latestLabel.className = "latest-main-label object-label";
       els.latestState.textContent = "—";
       els.latestReads.textContent = "0";
       els.latestTime.textContent = "—";
@@ -260,20 +284,24 @@
       els.recentList.innerHTML = `<div class="empty-list-msg">Detections will appear here in real time.</div>`;
     } else {
       els.recentList.innerHTML = recent
-        .map(
-          (item) => `
+        .map((item) => {
+          const st = statusInfo(item);
+          const thumb = item.crop_url
+            ? `<img class="recent-thumb" src="${item.crop_url}" alt="" />`
+            : `<span class="recent-thumb"></span>`;
+          return `
           <div class="recent-row">
-            <img class="recent-thumb" src="${item.crop_url || ""}" alt="${escapeHtml(item.display_text)}" />
+            ${thumb}
             <div>
               <div class="recent-title">${escapeHtml(item.display_text)}</div>
               <div class="recent-sub">${escapeHtml(item.state_name)} · ${item.reads} read${item.reads === 1 ? "" : "s"}</div>
             </div>
             <div class="recent-right">
-              <div class="recent-status ${statusInfo(item).pending ? "pending" : ""}">${statusInfo(item).label}</div>
+              <div class="recent-status" data-tier="${st.tier}">${st.label}</div>
               <div class="recent-time">${item.video_time}</div>
             </div>
-          </div>`
-        )
+          </div>`;
+        })
         .join("");
     }
 
@@ -322,18 +350,19 @@
       return;
     }
     els.historyTbody.innerHTML = rows
-      .map(
-        (r) => `
+      .map((r) => {
+        const st = statusInfo(r);
+        return `
         <tr>
-          <td>${r.crop_url ? `<img class="table-thumb" src="${r.crop_url}" alt="${escapeHtml(r.display_text)}" />` : "—"}</td>
-          <td><strong>${escapeHtml(r.display_text)}</strong></td>
+          <td>${r.crop_url ? `<img class="table-thumb" src="${r.crop_url}" alt="" />` : "—"}</td>
+          <td><span class="plate-text">${escapeHtml(r.display_text)}</span></td>
           <td>${escapeHtml(r.state_name)}</td>
-          <td>${statusInfo(r).label === "Reading" ? "Candidate" : statusInfo(r).label}</td>
+          <td class="cell-status" data-tier="${st.tier}">${st.label === "Reading" ? "Candidate" : st.label}</td>
           <td>${r.reads}</td>
           <td>${escapeHtml(r.source_name)}</td>
           <td>${escapeHtml(r.video_time)}</td>
-        </tr>`
-      )
+        </tr>`;
+      })
       .join("");
   }
 
@@ -360,12 +389,12 @@
           const oh = Math.round((b.other / maxVal) * 130);
           const lbl = (b.bucket || "").slice(11);
           return `
-            <rect x="${x}" y="${150 - vh}" width="9" height="${vh}" rx="2" fill="#22c55e"></rect>
-            <rect x="${x + 11}" y="${150 - oh}" width="9" height="${oh}" rx="2" fill="#38bdf8"></rect>
-            <text x="${x + 10}" y="170" fill="#8b97ab" font-size="9" text-anchor="middle">${lbl}</text>`;
+            <rect x="${x}" y="${150 - vh}" width="9" height="${vh}" rx="2" fill="#1c7a44"></rect>
+            <rect x="${x + 11}" y="${150 - oh}" width="9" height="${oh}" rx="2" fill="#b9b2a1"></rect>
+            <text x="${x + 10}" y="170" fill="#8a8476" font-size="9" text-anchor="middle">${lbl}</text>`;
         })
         .join("");
-      els.analyticsChart.innerHTML = `<svg viewBox="0 0 ${w} 190" width="100%" height="200"><line x1="16" y1="150" x2="${w - 16}" y2="150" stroke="#1d2636" />${bars}</svg>`;
+      els.analyticsChart.innerHTML = `<svg viewBox="0 0 ${w} 190" width="100%" height="200"><line x1="16" y1="150" x2="${w - 16}" y2="150" stroke="#bfb7a4" />${bars}</svg>`;
     }
 
     const states = data.by_state || [];
@@ -442,21 +471,49 @@
   }
 
   // How sure are we about this card? Plates: verified (two readers agree), probable
-  // (one reader), disputed (readers disagree), otherwise still a candidate.
+  // (one reader), disputed (readers disagree), otherwise still being read.
+  // tier = the colour key shown next to the picture; label = one word; pill = a short sentence.
   function statusInfo(item) {
     if (item.category && item.category !== "Plate") {
-      return { label: "Detected", pill: "DETECTED", pending: false };
+      return { label: "Detected", pill: "DETECTED", tier: "none" };
     }
     switch (item.verification) {
       case "verified":
-        return { label: "Verified", pill: "VERIFIED PLATE", pending: false };
+        return { label: "Verified", pill: "VERIFIED PLATE", tier: "verified" };
       case "probable":
-        return { label: "Probable", pill: "PROBABLE PLATE", pending: true };
+        return { label: "Probable", pill: "PROBABLE PLATE", tier: "probable" };
       case "disputed":
-        return { label: "Disputed", pill: "READERS DISAGREE", pending: true };
+        return { label: "Disputed", pill: "READERS DISAGREE", tier: "disputed" };
       default:
-        return { label: item.valid_format ? "Valid" : "Reading", pill: item.valid_format ? "VALID PLATE" : "CANDIDATE", pending: !item.valid_format };
+        return item.valid_format
+          ? { label: "Valid", pill: "VALID PLATE", tier: "probable" }
+          : { label: "Reading", pill: "CANDIDATE", tier: "candidate" };
     }
+  }
+
+  // The Settings form must show what the program is really using, not fixed defaults:
+  // saving it unchanged then changes nothing.
+  let settingsSynced = false;
+  function setSelect(id, value, label) {
+    const select = document.getElementById(id);
+    value = String(value);
+    if (![...select.options].some((o) => o.value === value)) {
+      select.add(new Option(label, value), 0);
+    }
+    select.value = value;
+  }
+  function syncSettingsForm(s) {
+    if (!s) return;
+    settingsSynced = true;
+    setSelect("set-mode", s.pipeline_mode, s.pipeline_mode);
+    setSelect("set-max-width", s.max_width, `${s.max_width} px`);
+    setSelect("set-step", s.frame_step, `${s.frame_step}th frame`);
+    document.getElementById("set-plate-conf").value = s.plate_conf;
+    document.getElementById("set-plate-conf-val").textContent = Number(s.plate_conf).toFixed(2);
+    document.getElementById("set-conf").value = s.conf_threshold;
+    document.getElementById("set-conf-val").textContent = Number(s.conf_threshold).toFixed(2);
+    document.getElementById("set-zone-only").checked = Boolean(s.zone_filter_only);
+    document.getElementById("set-verify").checked = s.verify_plates !== false;
   }
 
   function escapeHtml(str) {
@@ -545,10 +602,16 @@
       conf_threshold: Number(conf.value),
       frame_step: Number(document.getElementById("set-step").value),
       zone_filter_only: document.getElementById("set-zone-only").checked,
+      verify_plates: document.getElementById("set-verify").checked,
     };
-    renderState(await apiJson("/api/settings", { method: "POST", body: JSON.stringify(payload) }));
-    alert("Settings applied");
+    try {
+      renderState(await apiJson("/api/settings", { method: "POST", body: JSON.stringify(payload) }));
+      notify("Settings saved.");
+    } catch (err) {
+      notify("The settings could not be saved: " + err.message, true);
+    }
   });
+
 
   async function downloadCsv() {
     try {
@@ -563,7 +626,7 @@
       a.remove();
       URL.revokeObjectURL(url);
     } catch (err) {
-      alert("CSV export failed: " + err.message);
+      notify("The CSV could not be downloaded: " + err.message, true);
     }
   }
 

@@ -62,7 +62,7 @@
         </button>
       </nav>
 
-      <div class="sidebar-section-label">SOURCES</div>
+      <div class="sidebar-section-label">Sources</div>
       <nav class="nav-group" aria-label="Sources navigation">
         <button class="nav-item" data-view="videos">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
@@ -147,17 +147,17 @@
           <div class="kpi-card">
             <div class="kpi-label" id="kpi-lbl-2">Unique plates</div>
             <div class="kpi-value" id="kpi-unique">0</div>
-            <div class="kpi-sub green">Deduplicated</div>
+            <div class="kpi-sub green" id="kpi-unique-note">different numbers confirmed</div>
           </div>
           <div class="kpi-card">
             <div class="kpi-label">Total reads</div>
             <div class="kpi-value" id="kpi-reads">0</div>
-            <div class="kpi-sub muted" id="kpi-latency">OCR voting · 0 ms</div>
+            <div class="kpi-sub muted" id="kpi-latency">each plate is read several times</div>
           </div>
           <div class="kpi-card">
             <div class="kpi-label">Valid format</div>
             <div class="kpi-value" id="kpi-valid">0%</div>
-            <div class="kpi-sub green" id="kpi-pattern-sub">Indian plate pattern</div>
+            <div class="kpi-sub green" id="kpi-pattern-sub">0 verified by two readers</div>
           </div>
         </div>
 
@@ -184,7 +184,7 @@
                   </svg>
                 </div>
                 <div class="empty-title">Select a sample from Playlist or drop a video/image</div>
-                <div class="empty-sub">Runs your Indian ALPR (<code>alpr_26n_india.pt</code> + EasyOCR) and <code>car_person_best.pt</code> models</div>
+                <div class="empty-sub">Reads Indian number plates, cars and people from videos, photos and cameras.</div>
                 <div class="empty-actions">
                   <label class="btn btn-primary" for="quick-file-input">Upload Video / Image</label>
                   <button class="btn btn-secondary" id="btn-quick-webcam">Start Webcam (0)</button>
@@ -208,16 +208,23 @@
               <span class="time-code" id="time-total">00:00</span>
               <button class="speed-btn" id="btn-speed">Speed 1x</button>
             </div>
+
+            <ul class="key" aria-label="What the plate colours mean">
+              <li><span class="dot verified"></span><b>Verified</b> two readers agree</li>
+              <li><span class="dot probable"></span><b>Probable</b> one reader</li>
+              <li><span class="dot disputed"></span><b>Disputed</b> readers disagree</li>
+              <li><span class="dot candidate"></span><b>Reading</b> not sure yet</li>
+            </ul>
           </div>
 
           <div class="inspector-col">
             <div class="panel-card latest-card">
               <div class="panel-header">
                 <div class="panel-header-left">
-                  <span class="panel-kicker">LATEST DETECTION</span>
+                  <span class="panel-kicker">Latest detection</span>
                   <span class="badge-new hidden" id="latest-new-badge">NEW</span>
                 </div>
-                <span class="valid-pill" id="latest-status-pill">
+                <span class="valid-pill" id="latest-status-pill" data-tier="none">
                   <span class="mini-dot"></span>
                   <span id="latest-status-text">WAITING</span>
                 </span>
@@ -248,8 +255,8 @@
 
             <div class="panel-card recent-card">
               <div class="panel-header">
-                <span class="panel-kicker">RECENT PLATES</span>
-                <span class="panel-right-kicker">NEWEST 5</span>
+                <span class="panel-kicker">Recent plates</span>
+                <span class="panel-right-kicker">newest 5</span>
               </div>
               <div class="recent-list" id="recent-list">
                 <div class="empty-list-msg">Detections will appear here in real time.</div>
@@ -340,15 +347,15 @@
         <div class="analytics-grid">
           <div class="panel-card full-panel">
             <div class="panel-header">
-              <span class="panel-kicker">DETECTIONS OVER TIME</span>
-              <span class="panel-right-kicker">VALID vs CANDIDATE</span>
+              <span class="panel-kicker">Detections over time</span>
+              <span class="panel-right-kicker">valid vs candidate</span>
             </div>
             <div id="analytics-chart" class="chart-box"></div>
           </div>
           <div class="panel-card full-panel">
             <div class="panel-header">
-              <span class="panel-kicker">BY STATE / CLASS</span>
-              <span class="panel-right-kicker">TOP 10</span>
+              <span class="panel-kicker">By state / class</span>
+              <span class="panel-right-kicker">top 10</span>
             </div>
             <div id="analytics-states" class="source-breakdown"></div>
           </div>
@@ -446,12 +453,12 @@
               </select>
             </div>
             <div class="setting-field">
-              <label for="set-plate-conf">Plate Confidence: <span id="set-plate-conf-val">0.30</span></label>
-              <input type="range" id="set-plate-conf" min="0.10" max="0.90" step="0.05" value="0.30" />
+              <label for="set-plate-conf">Plate Confidence: <span id="set-plate-conf-val">0.36</span></label>
+              <input type="range" id="set-plate-conf" min="0.10" max="0.90" step="0.01" value="0.36" />
             </div>
             <div class="setting-field">
               <label for="set-conf">Car/Person Confidence: <span id="set-conf-val">0.25</span></label>
-              <input type="range" id="set-conf" min="0.10" max="0.90" step="0.05" value="0.25" />
+              <input type="range" id="set-conf" min="0.10" max="0.90" step="0.01" value="0.25" />
             </div>
             <div class="setting-field">
               <label for="set-step">Process Every Nth Frame</label>
@@ -463,6 +470,7 @@
             </div>
             <div class="setting-field checkbox-row">
               <label><input type="checkbox" id="set-zone-only" /> Only Record Inside Drawn Zone</label>
+              <label><input type="checkbox" id="set-verify" /> Check each plate with a second reader (slower, more trustworthy)</label>
             </div>
           </div>
           <div class="form-row">
@@ -477,6 +485,8 @@
       </footer>
     </main>
   </div>
+
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
 
   <script src="/static/app.js"></script>
 </body>

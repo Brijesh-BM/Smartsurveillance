@@ -3,7 +3,10 @@
     python -m unittest discover -s tests -v
 """
 
+import re
+import shutil
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -132,7 +135,17 @@ class EngineTests(unittest.TestCase):
         engine._record_item(track_key="P1", plate_text="MH02AB1234", category="Plate",
                             valid_format=True, verification="probable", **CARD)
         kpis = engine.get_state_snapshot()["kpis"]
-        self.assertEqual((kpis["unique_plates"], kpis["valid_pct"]), (1, 33.3))
+        self.assertEqual((kpis["unique_plates"], kpis["valid_pct"], kpis["verified_plates"]), (1, 33.3, 0))
+        engine._record_item(track_key="P2", plate_text="MH47BZ0744", category="Plate",
+                            valid_format=True, verification="verified", **CARD)
+        engine._record_item(track_key="P3", plate_text="MH47BZ0744", category="Plate",
+                            valid_format=True, verification="verified", **CARD)  # same plate again
+        self.assertEqual(engine.get_state_snapshot()["kpis"]["verified_plates"], 1)
+
+    def test_settings_shown_in_the_form_are_the_real_ones(self):
+        settings = self.engine().get_state_snapshot()["settings"]
+        self.assertEqual((settings["frame_step"], settings["plate_conf"], settings["verify_plates"]),
+                         (3, 0.36, True))
 
     def test_car_person_mode_counts_objects(self):
         engine = self.engine()
@@ -176,6 +189,33 @@ class EngineTests(unittest.TestCase):
         snapshot = engine.get_state_snapshot()
         self.assertEqual(snapshot["ocr_errors"], 1)
         self.assertIn("model crashed", snapshot["last_ocr_error"])
+
+
+class PageTests(unittest.TestCase):
+    """The page (index.html) and its script (app.js) must keep agreeing with each other."""
+
+    STATIC = Path(__file__).resolve().parent.parent / "web" / "static"
+
+    def test_every_element_the_script_asks_for_exists(self):
+        html = (self.STATIC / "index.html").read_text(encoding="utf-8")
+        script = (self.STATIC / "app.js").read_text(encoding="utf-8")
+        wanted = set(re.findall(r'getElementById\("([^"]+)"\)', script))
+        present = set(re.findall(r'\bid="([^"]+)"', html))
+        self.assertEqual(sorted(wanted - present), [])
+
+    def test_every_view_has_a_page(self):
+        html = (self.STATIC / "index.html").read_text(encoding="utf-8")
+        views = set(re.findall(r'data-view="([^"]+)"', html))
+        panes = set(re.findall(r'id="view-([^"]+)"', html))
+        self.assertEqual(sorted(views - panes), [])
+
+    def test_script_has_no_syntax_errors(self):
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("node is not installed")
+        result = subprocess.run([node, "--check", str(self.STATIC / "app.js")],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
 
 class DatabaseTests(unittest.TestCase):
