@@ -1,1 +1,1 @@
-"""Drishti web dashboard package for CarPersonDetection."""
+"""Drishti web dashboard package for Smart Surveillance."""

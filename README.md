@@ -1,4 +1,4 @@
-# Car + Person Detection and Vehicle Analytics (YOLO26)
+# Smart Surveillance: Car, Person and Vehicle Detection (YOLO26)
 
 Detects and tracks cars and people (own trained model) and vehicles with
 number plates (COCO model + Indian plate model) in images, video files and a
@@ -55,7 +55,7 @@ The Drishti web app (`python run.py --source tt2.mp4`):
 
 ```powershell
 git clone https://github.com/Brijesh-BM/Smartsurveillance.git
-cd CarPersonDetection
+cd Smartsurveillance
 ```
 
 The repository already contains the three small models the app needs
@@ -79,7 +79,7 @@ is for **non-commercial use only**.
 ## Project structure
 
 ```
-CarPersonDetection/
+Smartsurveillance/   (your local folder can have any name)
 ├── car_person_best.pt    trained model (never modified by the app)
 ├── main.py               start here: reads the command and runs a mode
 ├── requirements.txt      + requirements-vehicles.txt (plate reading)
