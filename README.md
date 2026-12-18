@@ -60,7 +60,7 @@ cd Smartsurveillance
 
 The repository already contains the three small models the app needs
 (`car_person_best.pt`, `models/vehicles/yolo26n.pt`,
-`models/plates/alpr_26n_india.pt`) and small samples (`tt1.mp4`, `tt2.mp4`,
+`models/plates/alpr_26n_india.pt`) and small samples (`tt2.mp4`,
 two photos). Try it: `python run.py --source tt2.mp4`.
 
 You can also upload your own video or image inside the app (Upload button).
@@ -165,7 +165,7 @@ python main.py webcam --track --name "Front door"
 | `--accurate` | Video/webcam: 960 px input + test-time augmentation. Finds more people, about 5x slower (images always use it) |
 | `--ignore-zone X1,Y1,X2,Y2` | Ignore detections in an area, as fractions 0-1 of the frame (e.g. a billboard). Can be repeated |
 
-Example for `tt1.mp4` (removes the billboard people):
+Example for `tt1.mp4` (not included in the repository; removes the billboard people):
 `python main.py video samples\tt1.mp4 --track --accurate --ignore-zone 0.25,0.33,0.38,0.58`
 
 With `--track`, `--conf` is the confidence needed to start an ID. A known

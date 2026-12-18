@@ -23,5 +23,4 @@ models/plates/*
 samples/*
 !samples/sample_car.jpg
 !samples/sample_person.jpg
-!samples/tt1.mp4
 !samples/tt2.mp4
