@@ -429,6 +429,8 @@ mean RapidOCR was wrong. The second reader loads in the background at start-up
 `verify_plates: false`.
 
 **Known limits of the app:**
+- YouTube links need `yt-dlp` (it is in `requirements-web.txt`). YouTube changes
+  often, so if a link stops working, run `python -m pip install -U yt-dlp`.
 - Default speed settings (frame width 1280, every 3rd frame) find about 64% of the
   confident plates that full-resolution detection finds. For quality raise
   "max width" to 1920+ in the settings.

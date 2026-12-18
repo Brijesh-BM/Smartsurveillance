@@ -9,6 +9,7 @@ onnxruntime==1.32.0
 rapidocr-onnxruntime==1.2.3
 pywebview==6.2.1
 # Only to run the tests that call the HTTP API:  httpx==0.29.0
-# Optional, only for YouTube links:  yt-dlp
+# For YouTube links (the YouTube screen needs it):
+yt-dlp==2026.12.12
 # (fast-plate-ocr was listed before but nothing used it, and it wants
 #  opencv-python-headless, which breaks the video windows: removed.)

@@ -152,8 +152,16 @@
     }
   }
 
+  let lastErrorShown = "";
   function renderState(state) {
     appState = state;
+    // A failure (bad link, camera busy...) shows as a red message once, not only in the footer.
+    if (state.status === "error" && state.status_message !== lastErrorShown) {
+      lastErrorShown = state.status_message;
+      notify(state.status_message, true);
+    } else if (state.status !== "error") {
+      lastErrorShown = "";
+    }
     els.statusBarMsg.textContent = state.model_error
       ? `Model error: ${state.model_error}`
       : state.status_message;
