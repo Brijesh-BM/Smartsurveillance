@@ -431,9 +431,24 @@ mean RapidOCR was wrong. The second reader loads in the background at start-up
 **Known limits of the app:**
 - YouTube links need `yt-dlp` (it is in `requirements-web.txt`). YouTube changes
   often, so if a link stops working, run `python -m pip install -U yt-dlp`.
-- Default speed settings (frame width 1280, every 3rd frame) find about 64% of the
-  confident plates that full-resolution detection finds. For quality raise
-  "max width" to 1920+ in the settings.
+- Speed against plates found (the app, `alpr` mode, one 5.6 s 4K clip of tt3, each
+  setting run once, so small differences are luck):
+
+  | Every N frames | Width | Plates found | Time for the clip |
+  |---|---|---|---|
+  | 3 | 1280 | 3 | 23 s |
+  | 2 | 1280 | 4 | 29 s |
+  | 1 | 1280 | 6 | 45 s |
+  | 3 | 1920 | 4 | 29 s |
+  | **2** | **1920** | **6** (all different numbers) | **41 s** (**default**) |
+  | 1 | 1920 | 7 | 63 s |
+  | 1 | 3840 | 7 | 61 s |
+
+  The old default (every 3rd frame, 1280 px) found less than half of what the best
+  setting found, so the default is now every 2nd frame at 1920 px: about twice the
+  plates for about 1.8 times the time. For a slower but safer result choose "Every
+  frame". The true number of plates in the clip was not counted by hand; "7" is the
+  most any setting found.
 - The page (`web/static`) was checked in Edge (screenshots, scripted checks of
   every screen and the settings form) and its data feeds through the HTTP API.
   The desktop window made by pywebview was not tested; if it does not open,

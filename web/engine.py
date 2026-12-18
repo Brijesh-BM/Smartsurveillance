@@ -200,9 +200,11 @@ class DrishtiEngine:
         self.pipeline_mode = "alpr"  # "alpr" | "carperson" | "combined"
         self.conf_threshold = config.CONFIDENCE
         self.plate_conf = 0.36
-        self.frame_step = 3
-        self.max_width = 1280  # Display & detection width; OCR always crops from original frame
-        self.detect_imgsz = 640
+        # Measured on one 5.6 s 4K clip: every 3rd frame at 1280 px found 3 plates; every 2nd
+        # frame at 1920 px found 6 (the best setting found 7) in 1.8x the time. See the README.
+        self.frame_step = 2
+        self.max_width = 1920  # Display & detection width; OCR always crops from original frame
+        self.detect_imgsz = 960  # same rule as update_settings(): 960 for width >= 1920
         self.vehicle_gated = True  # Reject plates outside detected vehicles (prevents wall/sign FPs)
         self.zone_filter_only = False
         self.zone_points: list[list[float]] = []

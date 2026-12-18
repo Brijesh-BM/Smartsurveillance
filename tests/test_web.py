@@ -145,7 +145,8 @@ class EngineTests(unittest.TestCase):
     def test_settings_shown_in_the_form_are_the_real_ones(self):
         settings = self.engine().get_state_snapshot()["settings"]
         self.assertEqual((settings["frame_step"], settings["plate_conf"], settings["verify_plates"]),
-                         (3, 0.36, True))
+                         (2, 0.36, True))
+        self.assertEqual((settings["max_width"],), (1920,))
 
     def test_car_person_mode_counts_objects(self):
         engine = self.engine()
