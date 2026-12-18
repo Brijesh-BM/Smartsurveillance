@@ -41,6 +41,38 @@ huggingface.co/datasets/witvix/indian-truck-license-plates-sample into
 **Licences:** Ultralytics YOLO is AGPL-3.0. The Indian plate model was trained
 on CC-BY-NC-4.0 data, so it may only be used non-commercially.
 
+## Screenshots
+
+The Drishti web app (`python run.py --source tt3.mp4`):
+
+![Live detection](docs/live.png)
+
+| History | Analytics | Settings |
+|---|---|---|
+| ![History](docs/history.png) | ![Analytics](docs/analytics.png) | ![Settings](docs/settings.png) |
+
+## Get the project
+
+```powershell
+git clone <this repository's URL>
+cd CarPersonDetection
+```
+
+The repository already contains the three small models the app needs
+(`car_person_best.pt`, `models/vehicles/yolo26n.pt`,
+`models/plates/alpr_26n_india.pt`) and a few small samples. The large sample
+videos (`tt.mp4`, `tt3.mp4`, about 210 MB) and the optional extra models are
+in the **Releases** page as `CarPersonDetection_samples_and_models.zip`: unzip
+it over the project folder. EasyOCR downloads its own reading model the first
+time you read plates.
+
+## License
+
+The code is under the **GNU AGPL-3.0** (see `LICENSE`), because it is built on
+Ultralytics YOLO, which uses the same licence. The Indian plate model
+(`alpr_26n_india.pt`) was trained on CC-BY-NC data, so the project as a whole
+is for **non-commercial use only**.
+
 ## Project structure
 
 ```

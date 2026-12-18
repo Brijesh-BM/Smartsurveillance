@@ -2,8 +2,26 @@ venv/
 __pycache__/
 outputs/
 detection_history/
-samples/
 models/
 *.pt
 *.onnx
 datasets/
+
+# ...but keep the three small models the app needs, so a fresh clone works.
+!car_person_best.pt
+!models/
+models/*
+!models/vehicles/
+models/vehicles/*
+!models/vehicles/yolo26n.pt
+!models/plates/
+models/plates/*
+!models/plates/alpr_26n_india.pt
+
+# Small samples stay in the repo; the big videos go in the release zip.
+!samples/
+samples/*
+!samples/sample_car.jpg
+!samples/sample_person.jpg
+!samples/tt1.mp4
+!samples/tt2.mp4
