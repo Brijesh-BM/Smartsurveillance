@@ -90,7 +90,7 @@ def main():
         import cv2
 
         source = cv2.VideoCapture("samples/tt3.mp4")
-        expect(source.isOpened(), "samples/tt3.mp4 not found")
+        expect(source.isOpened(), "samples/tt3.mp4 not found (this big video is not in the git repository; the full check needs it)")
         source.set(cv2.CAP_PROP_POS_FRAMES, 850)
         writer = None
         for _ in range(60):

@@ -196,10 +196,10 @@ class FindMediaTests(unittest.TestCase):
 
     def test_name_with_and_without_extension_and_case(self):
         from web.server import find_media
-        for typed in ("tt3.mp4", "tt3", "samples/tt3.mp4", "TT3.MP4"):
+        for typed in ("tt2.mp4", "tt2", "samples/tt2.mp4", "TT2.MP4"):
             found = find_media(typed)
             self.assertIsNotNone(found, typed)
-            self.assertEqual(found.name.lower(), "tt3.mp4")
+            self.assertEqual(found.name.lower(), "tt2.mp4")
 
     def test_missing_file_gives_none(self):
         from web.server import find_media

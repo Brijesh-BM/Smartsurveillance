@@ -43,7 +43,7 @@ on CC-BY-NC-4.0 data, so it may only be used non-commercially.
 
 ## Screenshots
 
-The Drishti web app (`python run.py --source tt3.mp4`):
+The Drishti web app (`python run.py --source tt2.mp4`):
 
 ![Live detection](docs/live.png)
 
@@ -54,17 +54,20 @@ The Drishti web app (`python run.py --source tt3.mp4`):
 ## Get the project
 
 ```powershell
-git clone <this repository's URL>
+git clone https://github.com/Brijesh-BM/Smartsurveillance.git
 cd CarPersonDetection
 ```
 
 The repository already contains the three small models the app needs
 (`car_person_best.pt`, `models/vehicles/yolo26n.pt`,
-`models/plates/alpr_26n_india.pt`) and a few small samples. The large sample
-videos (`tt.mp4`, `tt3.mp4`, about 210 MB) and the optional extra models are
-in the **Releases** page as `CarPersonDetection_samples_and_models.zip`: unzip
-it over the project folder. EasyOCR downloads its own reading model the first
-time you read plates.
+`models/plates/alpr_26n_india.pt`) and small samples (`tt1.mp4`, `tt2.mp4`,
+two photos). Try it: `python run.py --source tt2.mp4`.
+
+You can also upload your own video or image inside the app (Upload button).
+The 4K video `tt3.mp4` (194 MB) used for the measurements in this README is
+too big for GitHub, so it is not included; `tools/check_project.py` needs it
+for its video checks. EasyOCR downloads its own reading model the first time
+you read plates.
 
 ## License
 
@@ -78,7 +81,6 @@ is for **non-commercial use only**.
 ```
 CarPersonDetection/
 ├── car_person_best.pt    trained model (never modified by the app)
-├── best.pt               the original copy of the same model
 ├── main.py               start here: reads the command and runs a mode
 ├── requirements.txt      + requirements-vehicles.txt (plate reading)
 ├── detector/
