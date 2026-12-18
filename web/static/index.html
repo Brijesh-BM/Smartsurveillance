@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Drishti · Vehicle &amp; Plate Recognition</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Left Sidebar -->
+    <aside class="sidebar">
+      <div class="brand-card">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="9"></circle>
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M12 3v3M12 18v3M3 12h3M18 12h3"></path>
+          </svg>
+        </div>
+        <div class="brand-meta">
+          <div class="brand-title">Drishti</div>
+          <div class="brand-sub">CarPerson &amp; ALPR</div>
+        </div>
+      </div>
+
+      <nav class="nav-group" aria-label="Main navigation">
+        <button class="nav-item active" data-view="live">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <rect x="3" y="4" width="18" height="14" rx="2"></rect>
+            <path d="M8 21h8M12 18v3"></path>
+          </svg>
+          <span>Live Detection</span>
+        </button>
+        <button class="nav-item" data-view="playlist">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M4 6h12M4 12h12M4 18h8"></path>
+            <polygon points="17 15 21 17.5 17 20 17 15" fill="currentColor"></polygon>
+          </svg>
+          <span>Playlist</span>
+          <span class="nav-badge" id="playlist-count">0</span>
+        </button>
+        <button class="nav-item" data-view="history">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <circle cx="12" cy="12" r="9"></circle>
+            <polyline points="12 7 12 12 15.5 14"></polyline>
+          </svg>
+          <span>History</span>
+        </button>
+        <button class="nav-item" data-view="analytics">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M4 20V10M10 20V4M16 20v-7M22 20H2"></path>
+          </svg>
+          <span>Analytics</span>
+        </button>
+        <button class="nav-item" data-view="export">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M12 3v12m0 0l-4-4m4 4l4-4"></path>
+            <path d="M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"></path>
+          </svg>
+          <span>Export</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-section-label">SOURCES</div>
+      <nav class="nav-group" aria-label="Sources navigation">
+        <button class="nav-item" data-view="videos">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <rect x="2" y="5" width="14" height="14" rx="2"></rect>
+            <polygon points="16 10 22 7 22 17 16 14"></polygon>
+          </svg>
+          <span>Videos</span>
+        </button>
+        <button class="nav-item" data-view="images">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <rect x="3" y="4" width="18" height="16" rx="2"></rect>
+            <circle cx="8.5" cy="9.5" r="1.5"></circle>
+            <path d="M21 16l-5-5-6 6-2-2-5 5"></path>
+          </svg>
+          <span>Images</span>
+        </button>
+        <button class="nav-item" data-view="stream">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <circle cx="12" cy="12" r="2"></circle>
+            <path d="M16.2 7.8a6 6 0 010 8.4M7.8 16.2a6 6 0 010-8.4M19.1 4.9a10 10 0 010 14.2M4.9 19.1a10 10 0 010-14.2"></path>
+          </svg>
+          <span>Live Stream</span>
+        </button>
+        <button class="nav-item" data-view="youtube">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <rect x="2" y="6" width="20" height="12" rx="3"></rect>
+            <polygon points="10 9.5 15.5 12 10 14.5" fill="currentColor"></polygon>
+          </svg>
+          <span>YouTube</span>
+        </button>
+        <button class="nav-item" data-view="settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33h.01a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51h.01a1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82v.01a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"></path>
+          </svg>
+          <span>Settings</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="model-card">
+          <div class="model-card-title" id="sidebar-device">Model · CPU</div>
+          <div class="model-card-sub" id="sidebar-pipeline">Detect → Read → Track · 30 fps</div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="main-area">
+      <header class="top-bar">
+        <div class="top-left">
+          <h1 class="page-title" id="page-title">Live Detection</h1>
+          <span class="live-pill idle" id="live-pill">
+            <span class="live-dot"></span>
+            <span id="live-pill-text">IDLE</span>
+          </span>
+        </div>
+        <div class="top-actions">
+          <button class="btn btn-secondary" id="btn-draw-zone" title="Click points on video to define monitoring ROI zone">
+            Draw zone
+          </button>
+          <button class="btn btn-secondary hidden" id="btn-clear-zone">
+            Clear zone
+          </button>
+          <button class="btn btn-primary" id="btn-export-csv" type="button">
+            Export CSV
+          </button>
+        </div>
+      </header>
+
+      <!-- VIEW: LIVE DETECTION -->
+      <section class="view-pane active" id="view-live">
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label" id="kpi-lbl-1">Plates detected</div>
+            <div class="kpi-value" id="kpi-detected">0</div>
+            <div class="kpi-sub green">
+              <span class="mini-dot"></span>
+              <span id="kpi-tracking-status">Tracking</span>
+            </div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label" id="kpi-lbl-2">Unique plates</div>
+            <div class="kpi-value" id="kpi-unique">0</div>
+            <div class="kpi-sub green">Deduplicated</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Total reads</div>
+            <div class="kpi-value" id="kpi-reads">0</div>
+            <div class="kpi-sub muted" id="kpi-latency">OCR voting · 0 ms</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Valid format</div>
+            <div class="kpi-value" id="kpi-valid">0%</div>
+            <div class="kpi-sub green" id="kpi-pattern-sub">Indian plate pattern</div>
+          </div>
+        </div>
+
+        <div class="live-split">
+          <div class="video-panel">
+            <div class="video-meta-bar">
+              <span class="meta-chip" id="source-name-chip">No source loaded</span>
+              <span class="meta-chip" id="source-res-chip">— × — · 0 fps</span>
+              <span class="meta-chip zone-hint hidden" id="zone-drawing-banner">
+                Click points on frame to draw zone · Double-click or Finish
+                <button class="inline-chip-btn" id="btn-finish-zone">Finish</button>
+              </span>
+            </div>
+
+            <div class="video-stage" id="video-stage">
+              <img id="stream-img" src="/api/stream" alt="Live detection stream" class="hidden" />
+              <canvas id="zone-canvas"></canvas>
+
+              <div class="empty-stage" id="empty-stage">
+                <div class="empty-icon">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+                    <path d="M12 16V4m0 0l-4 4m4-4l4 4"></path>
+                    <path d="M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"></path>
+                  </svg>
+                </div>
+                <div class="empty-title">Select a sample from Playlist or drop a video/image</div>
+                <div class="empty-sub">Runs your Indian ALPR (<code>alpr_26n_india.pt</code> + EasyOCR) and <code>car_person_best.pt</code> models</div>
+                <div class="empty-actions">
+                  <label class="btn btn-primary" for="quick-file-input">Upload Video / Image</label>
+                  <button class="btn btn-secondary" id="btn-quick-webcam">Start Webcam (0)</button>
+                </div>
+                <input id="quick-file-input" type="file" accept="video/*,image/*,.avif" multiple hidden />
+              </div>
+            </div>
+
+            <div class="playback-bar">
+              <button class="play-circle-btn" id="btn-play-pause" title="Play / Pause">
+                <svg id="icon-play" viewBox="0 0 24 24" fill="currentColor">
+                  <polygon points="8 5 19 12 8 19"></polygon>
+                </svg>
+                <svg id="icon-pause" class="hidden" viewBox="0 0 24 24" fill="currentColor">
+                  <rect x="6" y="5" width="4" height="14" rx="1"></rect>
+                  <rect x="14" y="5" width="4" height="14" rx="1"></rect>
+                </svg>
+              </button>
+              <span class="time-code" id="time-current">00:00</span>
+              <input type="range" id="seek-slider" class="seek-slider" min="0" max="1000" value="0" />
+              <span class="time-code" id="time-total">00:00</span>
+              <button class="speed-btn" id="btn-speed">Speed 1x</button>
+            </div>
+          </div>
+
+          <div class="inspector-col">
+            <div class="panel-card latest-card">
+              <div class="panel-header">
+                <div class="panel-header-left">
+                  <span class="panel-kicker">LATEST DETECTION</span>
+                  <span class="badge-new hidden" id="latest-new-badge">NEW</span>
+                </div>
+                <span class="valid-pill" id="latest-status-pill">
+                  <span class="mini-dot"></span>
+                  <span id="latest-status-text">WAITING</span>
+                </span>
+              </div>
+
+              <div class="crop-well">
+                <img id="latest-crop-img" src="" alt="Latest crop" class="hidden" />
+                <div class="crop-placeholder" id="latest-crop-placeholder">No detection yet</div>
+              </div>
+
+              <div class="latest-main-label" id="latest-label">—</div>
+
+              <div class="latest-meta-grid">
+                <div class="mini-stat">
+                  <div class="mini-stat-label" id="latest-meta-1-lbl">State</div>
+                  <div class="mini-stat-val" id="latest-state">—</div>
+                </div>
+                <div class="mini-stat">
+                  <div class="mini-stat-label">Reads</div>
+                  <div class="mini-stat-val" id="latest-reads">0</div>
+                </div>
+                <div class="mini-stat">
+                  <div class="mini-stat-label">Detected at</div>
+                  <div class="mini-stat-val" id="latest-time">—</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="panel-card recent-card">
+              <div class="panel-header">
+                <span class="panel-kicker">RECENT PLATES</span>
+                <span class="panel-right-kicker">NEWEST 5</span>
+              </div>
+              <div class="recent-list" id="recent-list">
+                <div class="empty-list-msg">Detections will appear here in real time.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW: PLAYLIST -->
+      <section class="view-pane" id="view-playlist">
+        <div class="panel-card full-panel">
+          <div class="section-toolbar">
+            <div>
+              <h2>Source Playlist (Samples &amp; Uploads)</h2>
+              <p class="muted-text">Files in <code>samples/</code> load automatically. Click Play to switch immediately.</p>
+            </div>
+            <label class="btn btn-primary" for="playlist-upload-input">+ Add Media</label>
+            <input id="playlist-upload-input" type="file" accept="video/*,image/*,.avif" multiple hidden />
+          </div>
+          <div class="playlist-grid" id="playlist-grid"></div>
+        </div>
+      </section>
+
+      <!-- VIEW: HISTORY -->
+      <section class="view-pane" id="view-history">
+        <div class="panel-card full-panel">
+          <div class="section-toolbar">
+            <div>
+              <h2>Detection History</h2>
+              <p class="muted-text">Persisted deduplicated plate &amp; object events.</p>
+            </div>
+            <div class="toolbar-controls">
+              <input type="text" id="history-search" class="text-input" placeholder="Search plate, state, or source..." />
+              <select id="history-valid-filter" class="select-input">
+                <option value="all">All Detections</option>
+                <option value="valid">Valid Format Only</option>
+              </select>
+              <button class="btn btn-secondary" id="btn-refresh-history">Refresh</button>
+              <button class="btn btn-danger" id="btn-clear-history">Clear</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Crop</th>
+                  <th>Plate / ID</th>
+                  <th>State / Class</th>
+                  <th>Status</th>
+                  <th>Reads</th>
+                  <th>Source</th>
+                  <th>Video Time</th>
+                </tr>
+              </thead>
+              <tbody id="history-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW: ANALYTICS -->
+      <section class="view-pane" id="view-analytics">
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">Unique Items</div>
+            <div class="kpi-value" id="ana-unique">0</div>
+            <div class="kpi-sub green">All sessions</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Total Reads</div>
+            <div class="kpi-value" id="ana-reads">0</div>
+            <div class="kpi-sub muted">OCR / tracking reads</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Valid Format</div>
+            <div class="kpi-value" id="ana-valid-pct">0%</div>
+            <div class="kpi-sub green" id="ana-valid-count">0 valid plates</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">In Monitoring Zone</div>
+            <div class="kpi-value" id="ana-zone">0</div>
+            <div class="kpi-sub muted" id="ana-avg-conf">Avg conf 0%</div>
+          </div>
+        </div>
+
+        <div class="analytics-grid">
+          <div class="panel-card full-panel">
+            <div class="panel-header">
+              <span class="panel-kicker">DETECTIONS OVER TIME</span>
+              <span class="panel-right-kicker">VALID vs CANDIDATE</span>
+            </div>
+            <div id="analytics-chart" class="chart-box"></div>
+          </div>
+          <div class="panel-card full-panel">
+            <div class="panel-header">
+              <span class="panel-kicker">BY STATE / CLASS</span>
+              <span class="panel-right-kicker">TOP 10</span>
+            </div>
+            <div id="analytics-states" class="source-breakdown"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW: EXPORT -->
+      <section class="view-pane" id="view-export">
+        <div class="panel-card full-panel export-panel">
+          <h2>Export Audit Trail</h2>
+          <p class="muted-text">Download all tracked plate &amp; Car/Person events as CSV for audit logs.</p>
+          <div class="export-actions">
+            <a class="btn btn-primary" href="/api/export/csv">Download CSV (drishti_detections.csv)</a>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW: VIDEOS -->
+      <section class="view-pane" id="view-videos">
+        <div class="panel-card full-panel source-form-card">
+          <h2>Video Source</h2>
+          <p class="muted-text">Upload a video file or load a local path (e.g. <code>samples\tt3.mp4</code>).</p>
+          <div class="source-dropzone">
+            <label class="btn btn-primary" for="video-file-input">Choose Video File(s)</label>
+            <input id="video-file-input" type="file" accept="video/*" multiple hidden />
+            <span class="muted-text">MP4, AVI, MOV, MKV, WEBM</span>
+          </div>
+          <div class="form-row">
+            <input type="text" id="local-video-path" class="text-input" value="samples\tt3.mp4" placeholder="samples\tt3.mp4 or full path" />
+            <button class="btn btn-secondary" id="btn-connect-local-video">Load Video</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW: IMAGES -->
+      <section class="view-pane" id="view-images">
+        <div class="panel-card full-panel source-form-card">
+          <h2>Image Source</h2>
+          <p class="muted-text">Upload an image or load a path (e.g. <code>samples\sample_car.jpg</code>).</p>
+          <div class="source-dropzone">
+            <label class="btn btn-primary" for="image-file-input">Choose Image File(s)</label>
+            <input id="image-file-input" type="file" accept="image/*,.avif" multiple hidden />
+            <span class="muted-text">JPG, PNG, BMP, WEBP, AVIF</span>
+          </div>
+          <div class="form-row">
+            <input type="text" id="local-image-path" class="text-input" value="samples\sample_car.jpg" placeholder="samples\sample_car.jpg or full path" />
+            <button class="btn btn-secondary" id="btn-connect-local-image">Load Image</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW: LIVE STREAM -->
+      <section class="view-pane" id="view-stream">
+        <div class="panel-card full-panel source-form-card">
+          <h2>Live Camera / RTSP Stream</h2>
+          <p class="muted-text">Connect webcam index <code>0</code> or an RTSP toll-lane camera feed.</p>
+          <div class="form-row">
+            <input type="text" id="stream-uri-input" class="text-input" value="0" placeholder="0 or rtsp://user:pass@ip:554/stream" />
+            <button class="btn btn-primary" id="btn-connect-stream">Connect Stream</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW: YOUTUBE -->
+      <section class="view-pane" id="view-youtube">
+        <div class="panel-card full-panel source-form-card">
+          <h2>YouTube Stream</h2>
+          <p class="muted-text">Paste a YouTube video or livestream URL (requires <code>yt-dlp</code>).</p>
+          <div class="form-row">
+            <input type="text" id="youtube-uri-input" class="text-input" placeholder="https://www.youtube.com/watch?v=..." />
+            <button class="btn btn-primary" id="btn-connect-youtube">Load YouTube</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW: SETTINGS -->
+      <section class="view-pane" id="view-settings">
+        <div class="panel-card full-panel source-form-card">
+          <h2>Pipeline &amp; Detection Settings</h2>
+          <div class="settings-grid">
+            <div class="setting-field">
+              <label for="set-mode">Detection Pipeline Mode</label>
+              <select id="set-mode" class="select-input">
+                <option value="alpr">Toll ALPR (Indian Plates + EasyOCR)</option>
+                <option value="carperson">Car &amp; Person (car_person_best.pt)</option>
+                <option value="combined">Combined (ALPR + Car &amp; Person)</option>
+              </select>
+            </div>
+            <div class="setting-field">
+              <label for="set-max-width">Max Frame Width (CPU Speed)</label>
+              <select id="set-max-width" class="select-input">
+                <option value="1280">1280 px (Fast CPU)</option>
+                <option value="1920">1920 px (HD / Sharper Plates)</option>
+                <option value="0">Original Resolution</option>
+              </select>
+            </div>
+            <div class="setting-field">
+              <label for="set-plate-conf">Plate Confidence: <span id="set-plate-conf-val">0.30</span></label>
+              <input type="range" id="set-plate-conf" min="0.10" max="0.90" step="0.05" value="0.30" />
+            </div>
+            <div class="setting-field">
+              <label for="set-conf">Car/Person Confidence: <span id="set-conf-val">0.25</span></label>
+              <input type="range" id="set-conf" min="0.10" max="0.90" step="0.05" value="0.25" />
+            </div>
+            <div class="setting-field">
+              <label for="set-step">Process Every Nth Frame</label>
+              <select id="set-step" class="select-input">
+                <option value="1">Every frame (1)</option>
+                <option value="2">Every 2 frames</option>
+                <option value="3">Every 3 frames</option>
+              </select>
+            </div>
+            <div class="setting-field checkbox-row">
+              <label><input type="checkbox" id="set-zone-only" /> Only Record Inside Drawn Zone</label>
+            </div>
+          </div>
+          <div class="form-row">
+            <button class="btn btn-primary" id="btn-save-settings">Apply Settings</button>
+          </div>
+        </div>
+      </section>
+
+      <footer class="app-footer">
+        <span id="status-bar-msg">Initializing...</span>
+        <span>Drishti · CarPersonDetection</span>
+      </footer>
+    </main>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
