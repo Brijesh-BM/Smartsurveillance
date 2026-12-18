@@ -57,12 +57,22 @@ def read_image_any(path: str) -> np.ndarray | None:
         return None
 
 
+# Which YouTube stream to ask for. Many videos have NO single file with picture and
+# sound together: they come as separate "video only" and "audio only" streams. We only
+# need the picture, so a video-only stream is fine. H.264 ("avc1") is preferred because
+# OpenCV can always decode it; 720 px high keeps it fast on a CPU.
+YOUTUBE_FORMAT = (
+    "bv[height<=720][vcodec^=avc1][protocol^=http]/bv[height<=720][vcodec^=avc1]"
+    "/b[height<=720][vcodec^=avc1]/b[height<=720]/bv[height<=720]/b"
+)
+
+
 def resolve_youtube_stream(url: str) -> str:
     try:
         import yt_dlp  # type: ignore
 
         ydl_opts = {
-            "format": "best[ext=mp4][height<=720]/best[height<=720]/best",
+            "format": YOUTUBE_FORMAT,
             "quiet": True,
             "no_warnings": True,
         }
@@ -76,7 +86,7 @@ def resolve_youtube_stream(url: str) -> str:
     yt_dlp_bin = shutil.which("yt-dlp")
     if yt_dlp_bin:
         proc = subprocess.run(
-            [yt_dlp_bin, "-f", "best[ext=mp4][height<=720]/best", "-g", url],
+            [yt_dlp_bin, "-f", YOUTUBE_FORMAT, "-g", url],
             capture_output=True,
             text=True,
             timeout=20,
@@ -1020,7 +1030,17 @@ class DrishtiEngine:
 
     def _open_capture(self, item: PlaylistItem) -> cv2.VideoCapture:
         if item.source_type == "youtube":
-            return cv2.VideoCapture(resolve_youtube_stream(item.source_uri))
+            # YouTube's servers sometimes refuse a connection once and accept the next one,
+            # so ask for a fresh stream address and try again a few times.
+            cap = None
+            for attempt in range(4):
+                if cap is not None:
+                    cap.release()
+                    time.sleep(1.5)
+                cap = cv2.VideoCapture(resolve_youtube_stream(item.source_uri))
+                if cap.isOpened():
+                    break
+            return cap
         if item.source_type == "stream" and item.source_uri.isdigit():
             return cv2.VideoCapture(int(item.source_uri))
         return cv2.VideoCapture(item.source_uri)
